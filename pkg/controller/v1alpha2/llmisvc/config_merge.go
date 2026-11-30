@@ -608,6 +608,10 @@ func validationDetail(err error) string {
 type configRef struct {
 	corev1.LocalObjectReference
 	source v1alpha2.AppliedConfigSource
+	// config is the object this ref resolved to, when it has already been read.
+	// Merging it rather than reading the name again keeps every step working on the
+	// same object.
+	config *v1alpha2.LLMInferenceServiceConfig
 }
 
 // presetRef is a config KServe selected for this service.
@@ -623,6 +627,46 @@ func userRef(ref corev1.LocalObjectReference) configRef {
 	return configRef{LocalObjectReference: ref, source: v1alpha2.AppliedConfigSourceUserRef}
 }
 
+// resolvedBaseRefs is spec.baseRefs read once, in the order the service lists them.
+type resolvedBaseRefs struct {
+	refs []configRef
+	// dataParallel records which data-parallel presets the baseRefs replace.
+	dataParallel dataParallelConfigSelection
+}
+
+// specs returns the baseRefs' specs in order.
+func (b resolvedBaseRefs) specs() []v1alpha2.LLMInferenceServiceSpec {
+	specs := make([]v1alpha2.LLMInferenceServiceSpec, 0, len(b.refs))
+	for _, ref := range b.refs {
+		specs = append(specs, ref.config.Spec)
+	}
+	return specs
+}
+
+// resolveBaseRefs reads the configs the service names in spec.baseRefs. A config that
+// replaces a data-parallel preset keeps preset provenance, so a standalone topology
+// keeps its sizing policy across renamed release prefixes; the merge still treats a
+// copy outside KServe's namespace as the user's.
+func (r *LLMISVCReconciler) resolveBaseRefs(ctx context.Context, llmSvc *v1alpha2.LLMInferenceService) (resolvedBaseRefs, error) {
+	resolved := resolvedBaseRefs{refs: make([]configRef, 0, len(llmSvc.Spec.BaseRefs))}
+	for _, ref := range llmSvc.Spec.BaseRefs {
+		cfg, err := r.getConfig(ctx, llmSvc, ref.Name)
+		if err != nil {
+			return resolvedBaseRefs{}, err
+		}
+		if err := resolved.dataParallel.add(cfg); err != nil {
+			return resolvedBaseRefs{}, &dataParallelRoutingError{err}
+		}
+		resolvedRef := userRef(ref)
+		if cfg.Annotations[configReplacesPresetAnnotation] != "" {
+			resolvedRef = presetRef(ref.Name)
+		}
+		resolvedRef.config = cfg
+		resolved.refs = append(resolved.refs, resolvedRef)
+	}
+	return resolved, nil
+}
+
 // combineBaseRefsConfig applies well-known config overlays to inject default values for various components, when some components are
 // enabled. These LLMInferenceServiceConfig resources must exist in either resource namespace (prioritized) or
 // SystemNamespace (e.g. `kserve`).
@@ -633,31 +677,18 @@ func (r *LLMISVCReconciler) combineBaseRefsConfig(ctx context.Context, llmSvc *v
 	wr := &WellKnownConfigResolver{}
 	wr.Attach(llmSvc)
 
-	dpConfigs := dataParallelConfigSelection{}
-	baseRefPresets := sets.New[string]()
-	baseRefSpecs := make([]v1alpha2.LLMInferenceServiceSpec, 0, len(llmSvc.Spec.BaseRefs))
-	for _, ref := range llmSvc.Spec.BaseRefs {
-		cfg, err := r.getConfig(ctx, llmSvc, ref.Name)
-		if err != nil {
-			return nil, err
-		}
-		if cfg != nil {
-			if err := dpConfigs.add(cfg); err != nil {
-				return nil, &dataParallelRoutingError{err}
-			}
-			if cfg.Annotations[configReplacesPresetAnnotation] != "" {
-				baseRefPresets.Insert(ref.Name)
-			}
-			baseRefSpecs = append(baseRefSpecs, cfg.Spec)
-		}
+	baseRefs, err := r.resolveBaseRefs(ctx, llmSvc)
+	if err != nil {
+		return nil, err
 	}
+	dpConfigs := baseRefs.dataParallel
 
 	// Applied with baseRefs last, so a config that supplies a field replaces the
 	// service's own. That order is what the model name copy-back below relies on:
 	// webhook defaulting always leaves one set on the service, so a config that
 	// supplies one could not otherwise take effect. The spec that gets applied
 	// merges the other way round, with the service last.
-	resolvedSpec, err := MergeSpecs(ctx, append([]v1alpha2.LLMInferenceServiceSpec{*llmSvc.Spec.DeepCopy()}, baseRefSpecs...)...)
+	resolvedSpec, err := MergeSpecs(ctx, append([]v1alpha2.LLMInferenceServiceSpec{*llmSvc.Spec.DeepCopy()}, baseRefs.specs()...)...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to merge specs: %w", err)
 	}
@@ -785,15 +816,7 @@ func (r *LLMISVCReconciler) combineBaseRefsConfig(ctx context.Context, llmSvc *v
 	}
 
 	// Append explicit base refs to override well know configs.
-	for _, ref := range llmSvc.Spec.BaseRefs {
-		// Standalone topology presets keep their sizing policy across renamed
-		// release prefixes. Namespace-local copies remain user-owned below.
-		if baseRefPresets.Has(ref.Name) {
-			refs = append(refs, presetRef(ref.Name))
-		} else {
-			refs = append(refs, userRef(ref))
-		}
-	}
+	refs = append(refs, baseRefs.refs...)
 
 	specs := make([]v1alpha2.LLMInferenceServiceSpec, 0, len(refs)+1)
 	appliedRefs := make([]v1alpha2.AppliedConfigRef, 0, len(refs)+1)
@@ -817,9 +840,11 @@ func (r *LLMISVCReconciler) combineBaseRefsConfig(ctx context.Context, llmSvc *v
 
 	shmSizing := kvCacheShmSizing{}
 	for _, ref := range refs {
-		cfg, err := r.getConfig(ctx, llmSvc, ref.Name)
-		if err != nil {
-			return nil, err
+		cfg := ref.config
+		if cfg == nil {
+			if cfg, err = r.getConfig(ctx, llmSvc, ref.Name); err != nil {
+				return nil, err
+			}
 		}
 		if cfg != nil {
 			specs = append(specs, cfg.Spec)
