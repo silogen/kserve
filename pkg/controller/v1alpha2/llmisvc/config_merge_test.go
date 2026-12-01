@@ -3562,6 +3562,7 @@ func TestSelectSingleNodeTemplateNames(t *testing.T) {
 		{name: "empty runtime defaults to vllm template", runtime: ptr.To(""), want: []string{"kserve-config-llm-template"}},
 		{name: "unknown runtime name defaults to vllm template", runtime: ptr.To("some-other-runtime"), want: []string{"kserve-config-llm-template"}},
 		{name: "kserve-llm-sglang runtime selects sglang template", runtime: ptr.To(llmisvc.SGLangServingRuntimeName), want: []string{"kserve-config-sglang-template"}},
+		{name: "kserve-llm-sglang-diffusion runtime layers the diffusion overlay on the sglang template", runtime: ptr.To(llmisvc.SGLangDiffusionServingRuntimeName), want: []string{"kserve-config-sglang-template", "kserve-config-sglang-diffusion-template"}},
 		{name: "kserve-llm-omni runtime layers the omni overlay on the vllm template", runtime: ptr.To(llmisvc.OmniServingRuntimeName), want: []string{"kserve-config-llm-template", "kserve-config-llm-omni-template"}},
 	}
 

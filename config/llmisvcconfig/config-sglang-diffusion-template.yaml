@@ -1,0 +1,55 @@
+# Thin overlay on kserve-config-sglang-template for SGLang Diffusion (image and
+# video generation: /v1/images/generations, /v1/images/edits, /v1/videos). It
+# carries only what differs from the SGLang LLM single-node template: the
+# launch command, a working directory the server can write generated media to,
+# and a startup probe sized for large diffusion weights. Everything else -
+# ports, env, security context, liveness/readiness probes, volumes - is
+# inherited from the base template, so the two cannot drift apart.
+#
+# Like the base template, the image is intentionally omitted: the
+# kserve-llm-sglang-diffusion ClusterServingRuntime (or a namespaced
+# ServingRuntime of the same name) supplies it.
+apiVersion: serving.kserve.io/v1alpha2
+kind: LLMInferenceServiceConfig
+metadata:
+  name: kserve-config-sglang-diffusion-template
+spec:
+  template:
+    containers:
+      - name: main
+        # SGLang Diffusion saves uploads and generated media relative to its
+        # working directory by default. The root filesystem is read-only, so
+        # run from the writable `home` emptyDir. Override with --output-path /
+        # --input-save-path in the container args (e.g. to a PVC mount).
+        workingDir: /home
+        # --model-type diffusion skips backend auto-detection, which falls back
+        # to the LLM server when it cannot classify /mnt/models.
+        # spec.parallelism is not mapped: diffusion parallelism has more axes
+        # than tensor parallelism (--num-gpus, --tp-size, --sp-degree,
+        # --dp-size, ...), so pass the layout for the model in the container
+        # args.
+        command:
+          - "/bin/bash"
+          - "-c"
+          - |-
+            args=(
+              sglang serve
+              --model-type diffusion
+              --model-path /mnt/models
+              --served-model-name "{{ .Spec.Model.Name }}"
+              --port 8000
+              --host 0.0.0.0
+            )
+            exec "${args[@]}" "$@"
+          # "--" ends bash options; subsequent args become positional params ($@) forwarded to sglang
+          - "--"
+        # Diffusion weights (e.g. Qwen-Image ~57GB) load and warm up slowly;
+        # allow up to ~60m, matching the vLLM-Omni overlay.
+        startupProbe:
+          httpGet:
+            path: /health
+            port: 8000
+            scheme: HTTP
+          failureThreshold: 120
+          periodSeconds: 30
+          timeoutSeconds: 10

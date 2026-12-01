@@ -637,8 +637,9 @@ func schedulerConfigText(llmSvc *v1alpha2.LLMInferenceService) string {
 	}
 
 	switch {
-	case isOmniRuntime(llmSvc.Spec.Runtime):
-		// Omni TTS/TTI on routers too old for presets: load-only profile.
+	case isModalityRuntime(llmSvc.Spec.Runtime):
+		// Omni TTS/TTI and SGLang Diffusion on routers too old for presets:
+		// load-only profile.
 		// queue-scorer is used instead of active-request-scorer so the text
 		// matches what routers of this era already run.
 		return fmt.Sprintf(`

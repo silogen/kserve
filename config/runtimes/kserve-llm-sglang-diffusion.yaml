@@ -1,0 +1,13 @@
+apiVersion: serving.kserve.io/v1alpha1
+kind: ClusterServingRuntime
+metadata:
+  name: kserve-llm-sglang-diffusion
+spec:
+  supportedModelFormats:
+    - name: sglang-diffusion
+      version: "1"
+      autoSelect: false
+  containers:
+    - name: main
+      # SGLang Diffusion ships in the same image as the SGLang LLM server.
+      image: lmsysorg/sglang:v0.5.14

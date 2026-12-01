@@ -57,6 +57,8 @@ const (
 	configTemplateNameSuffix = "config-llm-template"
 	// Single node SGLang deployment template
 	configSGLangTemplateNameSuffix = "config-sglang-template"
+	// Single node SGLang Diffusion overlay (image/video generation endpoints)
+	configSGLangDiffusionTemplateNameSuffix = "config-sglang-diffusion-template"
 	// Single node vLLM-Omni deployment template (TTS/TTI modality endpoints)
 	configOmniTemplateNameSuffix = "config-llm-omni-template"
 	// Disaggregated prefill/decode templates
@@ -87,6 +89,7 @@ var (
 	configPrefix                                = constants.GetEnvOrDefault("LLM_INFERENCE_SERVICE_CONFIG_PREFIX", "kserve-")
 	configTemplateName                          = configPrefix + configTemplateNameSuffix
 	configSGLangTemplateName                    = configPrefix + configSGLangTemplateNameSuffix
+	configSGLangDiffusionTemplateName           = configPrefix + configSGLangDiffusionTemplateNameSuffix
 	configOmniTemplateName                      = configPrefix + configOmniTemplateNameSuffix
 	configDecodeTemplateName                    = configPrefix + configDecodeTemplateNameSuffix
 	configDecodeWorkerPipelineParallelName      = configPrefix + configDecodeWorkerPipelineParallelNameSuffix
@@ -117,6 +120,7 @@ var _ = sets.New[string](
 var WellKnownDefaultConfigs = sets.New[string](
 	configTemplateName,
 	configSGLangTemplateName,
+	configSGLangDiffusionTemplateName,
 	configOmniTemplateName,
 	configDecodeTemplateName,
 	configWorkerDataParallelName,
@@ -162,6 +166,31 @@ var useVersionedConfig, _ = strconv.ParseBool(constants.GetEnvOrDefault("LLM_INF
 // name-based mapping and kserve-config-sglang-template can be removed.
 const SGLangServingRuntimeName = "kserve-llm-sglang"
 
+// SGLangDiffusionServingRuntimeName is the well-known ClusterServingRuntime
+// name shipped with KServe that identifies the SGLang Diffusion engine (image
+// and video generation). When spec.runtime is set to this name, the controller
+// layers the diffusion overlay config (kserve-config-sglang-diffusion-template)
+// on top of the SGLang template, keeps the modality rules of the route preset,
+// and selects the modality EPP preset instead of the text prefix-cache chain:
+// diffusion requests carry no TokenizedRequest and expose no prefix/KV-cache
+// signal.
+const SGLangDiffusionServingRuntimeName = "kserve-llm-sglang-diffusion"
+
+// isSGLangDiffusionRuntime reports whether the service targets the SGLang
+// Diffusion runtime.
+func isSGLangDiffusionRuntime(runtime *string) bool {
+	return runtime != nil && *runtime == SGLangDiffusionServingRuntimeName
+}
+
+// isModalityRuntime reports whether the service targets a runtime that serves
+// non-text modality endpoints (audio, image, video) rather than text
+// generation: vLLM-Omni or SGLang Diffusion. Such services keep the modality
+// rules of the route preset and are scheduled with the load-only modality EPP
+// preset.
+func isModalityRuntime(runtime *string) bool {
+	return isOmniRuntime(runtime) || isSGLangDiffusionRuntime(runtime)
+}
+
 // OmniServingRuntimeName is the well-known ClusterServingRuntime name shipped
 // with KServe that identifies the vLLM-Omni engine. When spec.runtime is set
 // to this name, the controller layers the omni overlay config
@@ -180,13 +209,18 @@ func isOmniRuntime(runtime *string) bool {
 // for a single-node Non-P/D deployment based on the requested runtime, in
 // merge order (lowest precedence first). When runtime points at the
 // well-known SGLang ServingRuntime, the SGLang-specific infrastructure
-// template is used; for the omni runtime the omni overlay is layered on top
-// of the base vLLM template so only the omni-specific diff (image, probes,
-// security context) lives in its own config; otherwise the default vLLM
-// template alone.
+// template is used; for the SGLang Diffusion runtime the diffusion overlay is
+// layered on top of the SGLang template so only the diffusion-specific diff
+// (launch command, working directory, startup probe) lives in its own config;
+// for the omni runtime the omni overlay is layered on top of the base vLLM
+// template so only the omni-specific diff (image, probes, security context)
+// lives in its own config; otherwise the default vLLM template alone.
 func selectSingleNodeTemplateNames(runtime *string) []string {
 	if isOmniRuntime(runtime) {
 		return []string{configTemplateName, configOmniTemplateName}
+	}
+	if isSGLangDiffusionRuntime(runtime) {
+		return []string{configSGLangTemplateName, configSGLangDiffusionTemplateName}
 	}
 	if runtime != nil && *runtime == SGLangServingRuntimeName {
 		return []string{configSGLangTemplateName}
@@ -713,9 +747,10 @@ func (r *LLMISVCReconciler) combineBaseRefsConfig(ctx context.Context, llmSvc *v
 			}
 			if injectDefaultSchedulerConfig && routerVersionSupportsPreset(ctx, versionCfg) {
 				switch {
-				case isOmniRuntime(resolvedSpec.Runtime):
-					// Omni TTS/TTI: load-only profile. The text prefix-cache
-					// chain has no TokenizedRequest for audio/image inputs.
+				case isModalityRuntime(resolvedSpec.Runtime):
+					// Omni TTS/TTI and SGLang Diffusion: load-only profile.
+					// The text prefix-cache chain has no TokenizedRequest
+					// for audio/image inputs.
 					refs = append(refs, presetRef(wr.Resolve(llmSvc, configRouterSchedulerModalityEPPConfigName)))
 				case resolvedSpec.Prefill != nil: // P/D disagg.
 					refs = append(refs, presetRef(wr.Resolve(llmSvc, configRouterSchedulerDefaultPDEPPConfigName)))
@@ -1120,8 +1155,9 @@ func stripModelBasedRoutingRules(rules []gwapiv1.HTTPRouteRule, headerName strin
 	return filtered
 }
 
-// modalityEndpointPathPrefixes are the URL path prefixes of the omni TTS/TTI
-// endpoints exposed by the route preset.
+// modalityEndpointPathPrefixes are the URL path prefixes of the modality
+// endpoints (omni TTS/TTI, SGLang Diffusion image generation) exposed by the
+// route preset.
 var modalityEndpointPathPrefixes = []string{"/v1/audio", "/v1/images"}
 
 // isModalityEndpointPath reports whether a route match path targets an omni
@@ -1143,10 +1179,10 @@ func isModalityEndpointPath(path string) bool {
 // every runtime, but they consume the Gateway API rule and match caps that
 // LoRA adapter expansion also needs: every model-routing match is duplicated
 // once per adapter, so the six modality matches measurably shrink the adapter
-// budget of text services. Services not running the omni runtime can never
-// serve those endpoints, so the rules are dead weight for them. Removing them
-// here restores the pre-omni routing footprint until the route preset is
-// restructured (kserve/kserve#6360).
+// budget of text services. Services not running a modality runtime (omni or
+// SGLang Diffusion) can never serve those endpoints, so the rules are dead
+// weight for them. Removing them here restores the pre-omni routing footprint
+// until the route preset is restructured (kserve/kserve#6360).
 func stripModalityRouteRules(rules []gwapiv1.HTTPRouteRule) []gwapiv1.HTTPRouteRule {
 	filtered := make([]gwapiv1.HTTPRouteRule, 0, len(rules))
 	for i := range rules {

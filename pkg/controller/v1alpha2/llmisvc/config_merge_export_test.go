@@ -38,6 +38,12 @@ var SelectSingleNodeTemplateNames = selectSingleNodeTemplateNames
 // IsOmniRuntimeForTest exposes isOmniRuntime for testing.
 var IsOmniRuntimeForTest = isOmniRuntime
 
+// IsSGLangDiffusionRuntimeForTest exposes isSGLangDiffusionRuntime for testing.
+var IsSGLangDiffusionRuntimeForTest = isSGLangDiffusionRuntime
+
+// IsModalityRuntimeForTest exposes isModalityRuntime for testing.
+var IsModalityRuntimeForTest = isModalityRuntime
+
 // StripModalityRouteRules exposes stripModalityRouteRules for testing.
 var StripModalityRouteRules = stripModalityRouteRules
 
