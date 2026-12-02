@@ -21,3 +21,4 @@ resources:
   - config-llm-tracing.yaml
   - config-llm-worker-data-parallel.yaml
   - config-sglang-template.yaml
+  - config-sglang-diffusion-template.yaml

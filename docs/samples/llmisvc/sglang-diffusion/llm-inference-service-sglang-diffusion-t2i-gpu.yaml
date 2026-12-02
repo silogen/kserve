@@ -1,0 +1,35 @@
+apiVersion: serving.kserve.io/v1alpha2
+kind: LLMInferenceService
+metadata:
+  name: sglang-diffusion-t2i
+spec:
+  # Selects the SGLang Diffusion workload template (the SGLang template with
+  # the diffusion overlay: `sglang serve --model-type diffusion`, long startup
+  # probe) and the load-only EPP profile for image endpoints. The
+  # kserve-llm-sglang-diffusion ClusterServingRuntime supplies the image.
+  runtime: kserve-llm-sglang-diffusion
+  model:
+    uri: hf://Qwen/Qwen-Image
+    name: Qwen/Qwen-Image
+  replicas: 1
+  router:
+    scheduler: {}
+    route: {}
+    gateway: {}
+  template:
+    containers:
+      - name: main
+        # Container args are forwarded to `sglang serve`. Use them for the
+        # model's GPU layout and other SGLang Diffusion flags, for example:
+        # args:
+        #   - --num-gpus
+        #   - "2"
+        resources:
+          limits:
+            cpu: '16'
+            memory: 128Gi
+            nvidia.com/gpu: "1"
+          requests:
+            cpu: '8'
+            memory: 96Gi
+            nvidia.com/gpu: "1"

@@ -518,6 +518,25 @@ func TestSchedulerConfigTextOmni(t *testing.T) {
 	g.Expect(plainText).To(ContainSubstring("prefix-cache-scorer"))
 }
 
+// TestSchedulerConfigTextSGLangDiffusion asserts the legacy fallback config is
+// load-only for SGLang Diffusion services too, while SGLang LLM services keep
+// the default text chain.
+func TestSchedulerConfigTextSGLangDiffusion(t *testing.T) {
+	g := NewGomegaWithT(t)
+
+	diffusionSvc := &v1alpha2.LLMInferenceService{}
+	diffusionSvc.Spec.Runtime = ptr.To(SGLangDiffusionServingRuntimeName)
+	diffusionText := schedulerConfigText(diffusionSvc)
+	g.Expect(diffusionText).To(ContainSubstring("queue-scorer"))
+	g.Expect(diffusionText).To(ContainSubstring("max-score-picker"))
+	g.Expect(diffusionText).NotTo(ContainSubstring("prefix-cache-scorer"))
+	g.Expect(diffusionText).NotTo(ContainSubstring("kv-cache-utilization-scorer"))
+
+	sglangSvc := &v1alpha2.LLMInferenceService{}
+	sglangSvc.Spec.Runtime = ptr.To(SGLangServingRuntimeName)
+	g.Expect(schedulerConfigText(sglangSvc)).To(ContainSubstring("prefix-cache-scorer"))
+}
+
 func TestFilterArgs(t *testing.T) {
 	tests := []struct {
 		name              string

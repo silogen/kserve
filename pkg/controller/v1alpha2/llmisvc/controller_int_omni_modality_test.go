@@ -46,6 +46,20 @@ import (
 // InferencePool. Non-omni services must have the modality rules stripped so
 // they keep the Gateway API rule and match headroom LoRA expansion needs.
 func createOmniTestService(ctx SpecContext, svcName string, testNs *TestNamespace) *v1alpha2.LLMInferenceService {
+	// The omni overlay pins the engine image, so in production the
+	// kserve-llm-omni ClusterServingRuntime is not needed for the workload to
+	// render. Mirror it anyway with a sentinel image to pin down the layering:
+	// the runtime is the lowest-priority merge layer, so the overlay's image
+	// must win over both the runtime's and the base template's.
+	return createModalityTestService(ctx, svcName, testNs,
+		llmisvc.OmniServingRuntimeName, "vllm-omni", "example.com/sentinel-omni-runtime-image:v0")
+}
+
+// createModalityTestService creates an LLMInferenceService with a managed
+// router that targets the given modality runtime (vLLM-Omni, SGLang
+// Diffusion), together with a namespaced ServingRuntime of that name carrying
+// runtimeImage.
+func createModalityTestService(ctx SpecContext, svcName string, testNs *TestNamespace, runtimeName, modelFormat, runtimeImage string) *v1alpha2.LLMInferenceService {
 	// Scheduler template at llm-d-router >= 1.0.0 so the controller injects
 	// the EPPConfig preset instead of the legacy hardcoded config text.
 	schedulerCfg := LLMInferenceServiceConfig("kserve-config-llm-scheduler",
@@ -61,7 +75,7 @@ func createOmniTestService(ctx SpecContext, svcName string, testNs *TestNamespac
 		WithManagedGateway(),
 		WithManagedScheduler(),
 	)
-	llmSvc.Spec.Runtime = ptr.To(llmisvc.OmniServingRuntimeName)
+	llmSvc.Spec.Runtime = ptr.To(runtimeName)
 
 	// The 1.0.0 scheduler-template override above shadows the shared
 	// kserve-config-llm-scheduler preset, which normally contributes the pool
@@ -87,22 +101,17 @@ func createOmniTestService(ctx SpecContext, svcName string, testNs *TestNamespac
 		},
 	}
 
-	// The omni overlay pins the engine image, so in production the
-	// kserve-llm-omni ClusterServingRuntime is not needed for the workload to
-	// render. Mirror it anyway with a sentinel image to pin down the layering:
-	// the runtime is the lowest-priority merge layer, so the overlay's image
-	// must win over both the runtime's and the base template's.
 	runtime := &v1alpha1.ServingRuntime{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      llmisvc.OmniServingRuntimeName,
+			Name:      runtimeName,
 			Namespace: testNs.Name,
 		},
 		Spec: v1alpha1.ServingRuntimeSpec{
-			SupportedModelFormats: []v1alpha1.SupportedModelFormat{{Name: "vllm-omni"}},
+			SupportedModelFormats: []v1alpha1.SupportedModelFormat{{Name: modelFormat}},
 			ServingRuntimePodSpec: v1alpha1.ServingRuntimePodSpec{
 				Containers: []corev1.Container{{
 					Name:  "main",
-					Image: "example.com/sentinel-omni-runtime-image:v0",
+					Image: runtimeImage,
 				}},
 			},
 		},
