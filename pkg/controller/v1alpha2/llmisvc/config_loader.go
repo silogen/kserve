@@ -107,6 +107,13 @@ type FeatureGates struct {
 	// presets from an earlier release (see LLM_INFERENCE_SERVICE_CONFIG_PREFIX) do not
 	// carry the default and keep their workloads unless they set the annotation.
 	DisaggregatedSet bool `json:"disaggregatedSet,omitempty"`
+
+	// HardwareSelection enables hardware-aware config selection, where the controller
+	// picks the LLMInferenceServiceConfig that fits the cluster's hardware.
+	//
+	// Unlike DisaggregatedSet, a change takes effect only after the controller
+	// restarts, because the gate decides which informers are registered at startup.
+	HardwareSelection bool `json:"hardwareSelection,omitempty"`
 }
 
 // LLMISVCConfig holds LLMInferenceService controller settings read from the "llmisvc"
