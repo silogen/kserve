@@ -1,0 +1,157 @@
+/*
+Copyright 2026 The KServe Authors.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package hwselect_test
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
+
+	"github.com/kserve/kserve/pkg/controller/v1alpha2/llmisvc/hwselect"
+)
+
+var (
+	onMI300X   = hwselect.NodeRequirement{NodeSelector: map[string]string{"amd.com/gpu.product-name": "MI300X"}, Resources: resources("amd.com/gpu", "8")}
+	onH100     = hwselect.NodeRequirement{NodeSelector: map[string]string{"nvidia.com/gpu.product": "NVIDIA-H100-80GB-HBM3"}, Resources: resources("nvidia.com/gpu", "8")}
+	onMI250X   = hwselect.NodeRequirement{NodeSelector: map[string]string{"amd.com/gpu.product-name": "MI250X"}}
+	onIntelGPU = hwselect.NodeRequirement{Resources: resources("gpu.intel.com/xe", "1")}
+	withRDMA   = hwselect.NodeRequirement{NodeSelector: map[string]string{"feature.node.kubernetes.io/rdma.available": "true"}}
+)
+
+func TestMatcherMatchRole(t *testing.T) {
+	tests := []struct {
+		name             string
+		alternatives     []hwselect.NodeRequirement
+		wantFit          hwselect.Fit
+		wantRequirement  int
+		wantPools        []string
+		wantMissingLabel []string
+		wantMissingRes   []corev1.ResourceName
+	}{
+		{
+			name:            "a role without requirements fits",
+			alternatives:    nil,
+			wantFit:         hwselect.FitCompatible,
+			wantRequirement: -1,
+		},
+		{
+			name:            "the first alternative that fits wins",
+			alternatives:    []hwselect.NodeRequirement{onMI250X, onH100, onMI300X},
+			wantFit:         hwselect.FitCompatible,
+			wantRequirement: 1,
+			wantPools:       []string{"h100"},
+		},
+		{
+			name:            "alternatives that match no nodes make the role match none",
+			alternatives:    []hwselect.NodeRequirement{onMI250X, {Resources: resources("amd.com/gpu", "16")}},
+			wantFit:         hwselect.FitNoMatchingNodes,
+			wantRequirement: -1,
+		},
+		{
+			name:             "one unknown alternative makes the role unknown, with what each misses",
+			alternatives:     []hwselect.NodeRequirement{withRDMA, onMI250X, onIntelGPU},
+			wantFit:          hwselect.FitHardwareUnknown,
+			wantRequirement:  -1,
+			wantMissingLabel: []string{"feature.node.kubernetes.io/rdma.available"},
+			wantMissingRes:   []corev1.ResourceName{"gpu.intel.com/xe"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := hwselect.NewMatcher(cluster())
+
+			got, err := m.MatchRole(tt.alternatives)
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantFit, got.Fit)
+			assert.Equal(t, tt.wantRequirement, got.Requirement)
+			assert.Equal(t, tt.wantPools, pools(m, got.Result))
+			assert.Equal(t, tt.wantMissingLabel, got.MissingLabels)
+			assert.Equal(t, tt.wantMissingRes, got.MissingResources)
+		})
+	}
+}
+
+func TestMatcherMatchRoles(t *testing.T) {
+	m := hwselect.NewMatcher(cluster())
+
+	got, err := m.MatchRoles(map[string][]hwselect.NodeRequirement{
+		"main":    {onMI300X},
+		"prefill": {onMI250X, onH100},
+	})
+
+	require.NoError(t, err)
+	require.Len(t, got, 2)
+	assert.Equal(t, hwselect.FitCompatible, got["main"].Fit)
+	assert.Equal(t, 0, got["main"].Requirement)
+	assert.Equal(t, hwselect.FitCompatible, got["prefill"].Fit)
+	assert.Equal(t, 1, got["prefill"].Requirement)
+}
+
+func TestMatcherMatchRolesNamesTheInvalidRequirement(t *testing.T) {
+	m := hwselect.NewMatcher(cluster())
+	invalid := hwselect.NodeRequirement{MatchExpressions: []corev1.NodeSelectorRequirement{
+		{Key: "nvidia.com/gpu.memory", Operator: corev1.NodeSelectorOpLt},
+	}}
+
+	_, err := m.MatchRoles(map[string][]hwselect.NodeRequirement{
+		"main":          {onMI300X},
+		"prefillWorker": {onMI250X, invalid},
+	})
+
+	require.ErrorContains(t, err, "role prefillWorker: requirement 1: invalid matchExpressions")
+}
+
+func TestCombineRoles(t *testing.T) {
+	compatible := hwselect.RoleResult{Result: hwselect.Result{Fit: hwselect.FitCompatible}}
+	noMatch := hwselect.RoleResult{Result: hwselect.Result{Fit: hwselect.FitNoMatchingNodes}}
+	unknown := hwselect.RoleResult{Result: hwselect.Result{Fit: hwselect.FitHardwareUnknown}}
+
+	tests := []struct {
+		name    string
+		results map[string]hwselect.RoleResult
+		want    hwselect.Fit
+	}{
+		{
+			name:    "no roles",
+			results: nil,
+			want:    hwselect.FitCompatible,
+		},
+		{
+			name:    "every role fits",
+			results: map[string]hwselect.RoleResult{"main": compatible, "prefill": compatible},
+			want:    hwselect.FitCompatible,
+		},
+		{
+			name:    "a role that can't fit outweighs one that might",
+			results: map[string]hwselect.RoleResult{"main": unknown, "prefill": noMatch},
+			want:    hwselect.FitNoMatchingNodes,
+		},
+		{
+			name:    "an unknown role leaves the candidate unknown",
+			results: map[string]hwselect.RoleResult{"main": compatible, "worker": unknown},
+			want:    hwselect.FitHardwareUnknown,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, hwselect.CombineRoles(tt.results))
+		})
+	}
+}
