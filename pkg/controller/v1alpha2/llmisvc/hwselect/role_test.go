@@ -32,6 +32,7 @@ var (
 	onMI250X   = hwselect.NodeRequirement{NodeSelector: map[string]string{"amd.com/gpu.product-name": "MI250X"}}
 	onIntelGPU = hwselect.NodeRequirement{Resources: resources("gpu.intel.com/xe", "1")}
 	withRDMA   = hwselect.NodeRequirement{NodeSelector: map[string]string{"feature.node.kubernetes.io/rdma.available": "true"}}
+	with192GB  = hwselect.NodeRequirement{NodeSelector: map[string]string{"amd.com/gpu.vram": "192G"}, Resources: resources("amd.com/gpu", "8")}
 )
 
 func TestMatcherMatchRole(t *testing.T) {
@@ -42,7 +43,6 @@ func TestMatcherMatchRole(t *testing.T) {
 		wantRequirement  int
 		wantPools        []string
 		wantMissingLabel []string
-		wantMissingRes   []corev1.ResourceName
 	}{
 		{
 			name:            "a role without requirements fits",
@@ -59,17 +59,16 @@ func TestMatcherMatchRole(t *testing.T) {
 		},
 		{
 			name:            "alternatives that match no nodes make the role match none",
-			alternatives:    []hwselect.NodeRequirement{onMI250X, {Resources: resources("amd.com/gpu", "16")}},
+			alternatives:    []hwselect.NodeRequirement{onMI250X, onIntelGPU, {Resources: resources("amd.com/gpu", "16")}},
 			wantFit:         hwselect.FitNoMatchingNodes,
 			wantRequirement: -1,
 		},
 		{
-			name:             "one unknown alternative makes the role unknown, with what each misses",
-			alternatives:     []hwselect.NodeRequirement{withRDMA, onMI250X, onIntelGPU},
+			name:             "an unknown alternative makes the role unknown, with what any of them misses",
+			alternatives:     []hwselect.NodeRequirement{withRDMA, onMI250X, with192GB},
 			wantFit:          hwselect.FitHardwareUnknown,
 			wantRequirement:  -1,
-			wantMissingLabel: []string{"feature.node.kubernetes.io/rdma.available"},
-			wantMissingRes:   []corev1.ResourceName{"gpu.intel.com/xe"},
+			wantMissingLabel: []string{"amd.com/gpu.vram", "feature.node.kubernetes.io/rdma.available"},
 		},
 	}
 	for _, tt := range tests {
@@ -83,9 +82,20 @@ func TestMatcherMatchRole(t *testing.T) {
 			assert.Equal(t, tt.wantRequirement, got.Requirement)
 			assert.Equal(t, tt.wantPools, pools(m, got.Result))
 			assert.Equal(t, tt.wantMissingLabel, got.MissingLabels)
-			assert.Equal(t, tt.wantMissingRes, got.MissingResources)
 		})
 	}
+}
+
+func TestMatcherMatchRoleWithoutNodes(t *testing.T) {
+	m := hwselect.NewMatcher(nil)
+
+	noRequirements, err := m.MatchRole(nil)
+	require.NoError(t, err)
+	emptyAlternative, err := m.MatchRole([]hwselect.NodeRequirement{{}})
+	require.NoError(t, err)
+
+	assert.Equal(t, hwselect.FitCompatible, noRequirements.Fit, "a role without requirements fits even without nodes")
+	assert.Equal(t, hwselect.FitHardwareUnknown, emptyAlternative.Fit, "an empty alternative needs a node")
 }
 
 func TestMatcherMatchRoles(t *testing.T) {

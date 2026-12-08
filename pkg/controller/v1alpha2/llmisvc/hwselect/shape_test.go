@@ -96,6 +96,18 @@ func TestShapesOf(t *testing.T) {
 			}},
 		},
 		{
+			name: "quantities written in different formats share a shape",
+			nodes: []corev1.Node{
+				node("a", mi300x, map[string]string{"cpu": "192", "memory": "1Gi"}),
+				node("b", mi300x, map[string]string{"cpu": "192000m", "memory": "1073741824"}),
+			},
+			want: []hwselect.Shape{{
+				Labels:      mi300x,
+				Taints:      []corev1.Taint{},
+				Allocatable: corev1.ResourceList{"cpu": resource.MustParse("192"), "memory": resource.MustParse("1Gi")},
+			}},
+		},
+		{
 			name: "different allocatable resources are different shapes",
 			nodes: []corev1.Node{
 				node("a", mi300x, map[string]string{"amd.com/gpu": "8", "memory": "2Ti"}),
@@ -105,12 +117,12 @@ func TestShapesOf(t *testing.T) {
 				{
 					Labels:      mi300x,
 					Taints:      []corev1.Taint{},
-					Allocatable: corev1.ResourceList{"amd.com/gpu": resource.MustParse("8"), "memory": resource.MustParse("2049Gi")},
+					Allocatable: corev1.ResourceList{"amd.com/gpu": resource.MustParse("8"), "memory": resource.MustParse("2Ti")},
 				},
 				{
 					Labels:      mi300x,
 					Taints:      []corev1.Taint{},
-					Allocatable: corev1.ResourceList{"amd.com/gpu": resource.MustParse("8"), "memory": resource.MustParse("2Ti")},
+					Allocatable: corev1.ResourceList{"amd.com/gpu": resource.MustParse("8"), "memory": resource.MustParse("2049Gi")},
 				},
 			},
 		},

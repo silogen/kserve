@@ -24,6 +24,7 @@ import (
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 )
 
 // Shape is a group of nodes that every node requirement matches alike: the same
@@ -36,8 +37,8 @@ type Shape struct {
 
 // ShapesOf groups nodes into shapes, ordered so the same nodes always give the
 // same result. The kubernetes.io/hostname label is left out, since it is unique
-// per node and would make every node its own shape; a requirement can't select
-// on it.
+// per node and would make every node its own shape; Match rejects a requirement
+// that selects on it.
 func ShapesOf(nodes []corev1.Node) []Shape {
 	byKey := map[string]Shape{}
 	for i := range nodes {
@@ -105,8 +106,8 @@ func taintKey(t corev1.Taint) string {
 	return t.Key + "\x00" + t.Value + "\x00" + string(t.Effect)
 }
 
-// resourceListKey writes quantities in canonical form, so 1Gi and 1073741824
-// give the same key.
+// resourceListKey writes quantities as plain decimals, so 1Gi and 1073741824,
+// or 1 and 1000m, give the same key.
 func resourceListKey(list corev1.ResourceList) string {
 	names := make([]string, 0, len(list))
 	for name := range list {
@@ -115,10 +116,18 @@ func resourceListKey(list corev1.ResourceList) string {
 	sort.Strings(names)
 	var b strings.Builder
 	for _, name := range names {
-		q := list[corev1.ResourceName(name)]
-		b.WriteString(name + "\x00" + q.String() + "\x00")
+		b.WriteString(name + "\x00" + decimal(list[corev1.ResourceName(name)]) + "\x00")
 	}
 	return b.String()
+}
+
+// decimal writes q without trailing zeros, whatever format it was written in.
+func decimal(q resource.Quantity) string {
+	s := q.AsDec().String()
+	if strings.Contains(s, ".") {
+		s = strings.TrimRight(strings.TrimRight(s, "0"), ".")
+	}
+	return s
 }
 
 func sortedKeys(m map[string]string) []string {

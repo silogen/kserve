@@ -33,9 +33,10 @@ type RoleResult struct {
 }
 
 // MatchRole matches a role's alternatives in order and stops at the first that
-// fits. A role without requirements fits any cluster. When none fits, the result
-// is HardwareUnknown if any alternative is, with what they all miss, and
-// NoMatchingNodes otherwise.
+// fits. A role without requirements fits any cluster, even one without nodes,
+// while an empty alternative needs a node, so without nodes it is
+// HardwareUnknown. When none fits, the result is HardwareUnknown if any
+// alternative is, with what any of them misses, and NoMatchingNodes otherwise.
 func (m *Matcher) MatchRole(alternatives []NodeRequirement) (RoleResult, error) {
 	if len(alternatives) == 0 {
 		return RoleResult{Result: Result{Fit: FitCompatible}, Requirement: -1}, nil
@@ -54,12 +55,9 @@ func (m *Matcher) MatchRole(alternatives []NodeRequirement) (RoleResult, error) 
 			combined.Fit = FitHardwareUnknown
 		}
 		combined.MissingLabels = append(combined.MissingLabels, result.MissingLabels...)
-		combined.MissingResources = append(combined.MissingResources, result.MissingResources...)
 	}
 	slices.Sort(combined.MissingLabels)
 	combined.MissingLabels = slices.Compact(combined.MissingLabels)
-	slices.Sort(combined.MissingResources)
-	combined.MissingResources = slices.Compact(combined.MissingResources)
 	return combined, nil
 }
 
