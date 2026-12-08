@@ -634,11 +634,13 @@ type resolvedBaseRefs struct {
 	dataParallel dataParallelConfigSelection
 }
 
-// specs returns the baseRefs' specs in order.
+// specs returns copies of the baseRefs' specs in order. Merging defaults the
+// override's pod specs through their pointers, and the final merge reuses the
+// same configs, so the specs must not share them.
 func (b resolvedBaseRefs) specs() []v1alpha2.LLMInferenceServiceSpec {
 	specs := make([]v1alpha2.LLMInferenceServiceSpec, 0, len(b.refs))
 	for _, ref := range b.refs {
-		specs = append(specs, ref.config.Spec)
+		specs = append(specs, *ref.config.Spec.DeepCopy())
 	}
 	return specs
 }
@@ -846,39 +848,37 @@ func (r *LLMISVCReconciler) combineBaseRefsConfig(ctx context.Context, llmSvc *v
 				return nil, err
 			}
 		}
-		if cfg != nil {
-			specs = append(specs, cfg.Spec)
-			// getConfig prefers the service's namespace, so a copy a user put there
-			// answers to a well-known name. Being asked for by KServe is not enough;
-			// the object must also be one KServe ships.
-			source := ref.source
-			if cfg.Namespace != constants.KServeNamespace {
-				source = v1alpha2.AppliedConfigSourceUserRef
-			}
-			policy := kvCacheShmPolicy{userDeclared: source == v1alpha2.AppliedConfigSourceUserRef, declaredBy: ref.Name}
-			var reserved map[string]string
-			utils.PropagatePrefixedMap(cfg.Annotations, &reserved, presetAnnotationPrefix)
-			switch {
-			case len(reserved) == 0:
-			case source == v1alpha2.AppliedConfigSourceUserRef:
-				logger.Info("Ignoring reserved annotations on a user-supplied config",
-					"config", ref.Name, "annotations", slices.Sorted(maps.Keys(reserved)))
-			default:
-				raw := reserved[shmPercentOfCPUAnnotation]
-				if percent, ok := parseShmPercentOfCPU(raw); ok {
-					policy.percentOfCPU = percent
-				} else if raw != "" {
-					logger.Info("Ignoring unusable KV cache shared-memory headroom percentage; leaving the declared size alone",
-						"config", ref.Name, "annotation", shmPercentOfCPUAnnotation, "value", raw)
-				}
-			}
-			shmSizing.record(cfg, policy)
-			appliedRefs = append(appliedRefs, v1alpha2.AppliedConfigRef{
-				Name:      gwapiv1.ObjectName(ref.Name),
-				Namespace: gwapiv1.Namespace(cfg.Namespace),
-				Source:    source,
-			})
+		specs = append(specs, cfg.Spec)
+		// getConfig prefers the service's namespace, so a copy a user put there
+		// answers to a well-known name. Being asked for by KServe is not enough;
+		// the object must also be one KServe ships.
+		source := ref.source
+		if cfg.Namespace != constants.KServeNamespace {
+			source = v1alpha2.AppliedConfigSourceUserRef
 		}
+		policy := kvCacheShmPolicy{userDeclared: source == v1alpha2.AppliedConfigSourceUserRef, declaredBy: ref.Name}
+		var reserved map[string]string
+		utils.PropagatePrefixedMap(cfg.Annotations, &reserved, presetAnnotationPrefix)
+		switch {
+		case len(reserved) == 0:
+		case source == v1alpha2.AppliedConfigSourceUserRef:
+			logger.Info("Ignoring reserved annotations on a user-supplied config",
+				"config", ref.Name, "annotations", slices.Sorted(maps.Keys(reserved)))
+		default:
+			raw := reserved[shmPercentOfCPUAnnotation]
+			if percent, ok := parseShmPercentOfCPU(raw); ok {
+				policy.percentOfCPU = percent
+			} else if raw != "" {
+				logger.Info("Ignoring unusable KV cache shared-memory headroom percentage; leaving the declared size alone",
+					"config", ref.Name, "annotation", shmPercentOfCPUAnnotation, "value", raw)
+			}
+		}
+		shmSizing.record(cfg, policy)
+		appliedRefs = append(appliedRefs, v1alpha2.AppliedConfigRef{
+			Name:      gwapiv1.ObjectName(ref.Name),
+			Namespace: gwapiv1.Namespace(cfg.Namespace),
+			Source:    source,
+		})
 	}
 	shmSizing.record(&v1alpha2.LLMInferenceServiceConfig{Spec: llmSvc.Spec},
 		kvCacheShmPolicy{userDeclared: true, declaredBy: "the service spec"})

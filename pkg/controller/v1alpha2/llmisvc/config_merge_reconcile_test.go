@@ -1856,14 +1856,42 @@ func TestCombineBaseRefsConfig_AppliedConfigProvenance(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			reads := map[string]int{}
 			reconciler := &LLMISVCReconciler{
-				Client: fake.NewClientBuilder().WithScheme(scheme).WithObjects(tc.objects...).Build(),
+				Client: fake.NewClientBuilder().WithScheme(scheme).WithObjects(tc.objects...).
+					WithInterceptorFuncs(interceptor.Funcs{
+						Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+							err := c.Get(ctx, key, obj, opts...)
+							if err == nil {
+								reads[key.Name]++
+							}
+							return err
+						},
+					}).Build(),
 			}
 
 			combined, err := reconciler.combineBaseRefsConfig(t.Context(), tc.svc.DeepCopy(), &Config{})
 
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, combined.AppliedConfigRefs)
+			for _, ref := range tc.svc.Spec.BaseRefs {
+				assert.Equal(t, 1, reads[ref.Name], "presets must be chosen from the same read of %q that is merged", ref.Name)
+			}
 		})
 	}
+}
+
+func TestResolvedBaseRefsSpecsDoNotShareConfigs(t *testing.T) {
+	cfg := &v1alpha2.LLMInferenceServiceConfig{
+		Spec: v1alpha2.LLMInferenceServiceSpec{
+			WorkloadSpec: v1alpha2.WorkloadSpec{Template: &corev1.PodSpec{}, Worker: &corev1.PodSpec{}},
+		},
+	}
+	baseRefs := resolvedBaseRefs{refs: []configRef{{config: cfg}}}
+
+	_, err := MergeSpecs(t.Context(), append([]v1alpha2.LLMInferenceServiceSpec{{}}, baseRefs.specs()...)...)
+
+	require.NoError(t, err)
+	assert.Nil(t, cfg.Spec.Template.Containers, "the first merge must not default the configs the final merge reuses")
+	assert.Nil(t, cfg.Spec.Worker.Containers, "the first merge must not default the configs the final merge reuses")
 }
