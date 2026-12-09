@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-package hwselect_test
+package placement_test
 
 import (
 	"slices"
@@ -25,7 +25,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 
-	"github.com/kserve/kserve/pkg/controller/v1alpha2/llmisvc/hwselect"
+	"github.com/kserve/kserve/pkg/controller/v1alpha2/llmisvc/placement"
 )
 
 // cluster has two MI300X nodes that differ only in allocatable memory, so they
@@ -46,7 +46,7 @@ func cluster() []corev1.Node {
 	}
 }
 
-func pools(m *hwselect.Matcher, result hwselect.Result) []string {
+func pools(m *placement.Matcher, result placement.Result) []string {
 	if len(result.Shapes) == 0 {
 		return nil
 	}
@@ -78,119 +78,119 @@ func TestMatcherMatch(t *testing.T) {
 
 	tests := []struct {
 		name             string
-		req              hwselect.NodeRequirement
-		wantFit          hwselect.Fit
+		req              placement.NodeRequirement
+		wantFit          placement.Fit
 		wantPools        []string
 		wantMissingLabel []string
 	}{
 		{
 			name:      "an empty requirement matches every shape",
-			req:       hwselect.NodeRequirement{},
-			wantFit:   hwselect.FitCompatible,
+			req:       placement.NodeRequirement{},
+			wantFit:   placement.FitCompatible,
 			wantPools: []string{"cpu", "h100", "mi300x", "mi300x"},
 		},
 		{
 			name: "labels and resources on the same node",
-			req: hwselect.NodeRequirement{
+			req: placement.NodeRequirement{
 				NodeSelector: map[string]string{"amd.com/gpu.product-name": "MI300X"},
 				Resources:    resources("amd.com/gpu", "4"),
 			},
-			wantFit:   hwselect.FitCompatible,
+			wantFit:   placement.FitCompatible,
 			wantPools: []string{"mi300x", "mi300x"},
 		},
 		{
 			name: "more devices than any node has",
-			req: hwselect.NodeRequirement{
+			req: placement.NodeRequirement{
 				NodeSelector: map[string]string{"amd.com/gpu.product-name": "MI300X"},
 				Resources:    resources("amd.com/gpu", "16"),
 			},
-			wantFit: hwselect.FitNoMatchingNodes,
+			wantFit: placement.FitNoMatchingNodes,
 		},
 		{
 			name:    "a published label with another value",
-			req:     hwselect.NodeRequirement{NodeSelector: map[string]string{"amd.com/gpu.product-name": "MI250X"}},
-			wantFit: hwselect.FitNoMatchingNodes,
+			req:     placement.NodeRequirement{NodeSelector: map[string]string{"amd.com/gpu.product-name": "MI250X"}},
+			wantFit: placement.FitNoMatchingNodes,
 		},
 		{
 			name:    "labels on one shape and resources on another don't add up",
-			req:     hwselect.NodeRequirement{NodeSelector: map[string]string{"pool": "h100"}, Resources: resources("amd.com/gpu", "1")},
-			wantFit: hwselect.FitNoMatchingNodes,
+			req:     placement.NodeRequirement{NodeSelector: map[string]string{"pool": "h100"}, Resources: resources("amd.com/gpu", "1")},
+			wantFit: placement.FitNoMatchingNodes,
 		},
 		{
 			name:      "an In and a Gt expression in one affinity term",
-			req:       hwselect.NodeRequirement{MatchExpressions: []corev1.NodeSelectorRequirement{h100Variants, memoryAbove("80000")}},
-			wantFit:   hwselect.FitCompatible,
+			req:       placement.NodeRequirement{MatchExpressions: []corev1.NodeSelectorRequirement{h100Variants, memoryAbove("80000")}},
+			wantFit:   placement.FitCompatible,
 			wantPools: []string{"h100"},
 		},
 		{
 			name:    "a Gt expression above every node's value",
-			req:     hwselect.NodeRequirement{MatchExpressions: []corev1.NodeSelectorRequirement{h100Variants, memoryAbove("90000")}},
-			wantFit: hwselect.FitNoMatchingNodes,
+			req:     placement.NodeRequirement{MatchExpressions: []corev1.NodeSelectorRequirement{h100Variants, memoryAbove("90000")}},
+			wantFit: placement.FitNoMatchingNodes,
 		},
 		{
 			name: "memory that only one of the MI300X shapes has",
-			req: hwselect.NodeRequirement{
+			req: placement.NodeRequirement{
 				NodeSelector: map[string]string{"pool": "mi300x"},
 				Resources:    resources("memory", "2049Gi"),
 			},
-			wantFit:   hwselect.FitCompatible,
+			wantFit:   placement.FitCompatible,
 			wantPools: []string{"mi300x"},
 		},
 		{
 			name:      "a zero request needs nothing published",
-			req:       hwselect.NodeRequirement{NodeSelector: map[string]string{"pool": "cpu"}, Resources: resources("gpu.intel.com/xe", "0")},
-			wantFit:   hwselect.FitCompatible,
+			req:       placement.NodeRequirement{NodeSelector: map[string]string{"pool": "cpu"}, Resources: resources("gpu.intel.com/xe", "0")},
+			wantFit:   placement.FitCompatible,
 			wantPools: []string{"cpu"},
 		},
 		{
 			name:             "a label no node publishes is unknown, not a mismatch",
-			req:              hwselect.NodeRequirement{NodeSelector: map[string]string{"amd.com/gpu.vram": "192G"}},
-			wantFit:          hwselect.FitHardwareUnknown,
+			req:              placement.NodeRequirement{NodeSelector: map[string]string{"amd.com/gpu.vram": "192G"}},
+			wantFit:          placement.FitUnknown,
 			wantMissingLabel: []string{"amd.com/gpu.vram"},
 		},
 		{
 			name: "an expression on a label no node publishes is unknown",
-			req: hwselect.NodeRequirement{MatchExpressions: []corev1.NodeSelectorRequirement{
+			req: placement.NodeRequirement{MatchExpressions: []corev1.NodeSelectorRequirement{
 				{Key: "feature.node.kubernetes.io/rdma.available", Operator: corev1.NodeSelectorOpExists},
 			}},
-			wantFit:          hwselect.FitHardwareUnknown,
+			wantFit:          placement.FitUnknown,
 			wantMissingLabel: []string{"feature.node.kubernetes.io/rdma.available"},
 		},
 		{
 			name: "a label no node publishes, on nodes with the resources, is unknown",
-			req: hwselect.NodeRequirement{
+			req: placement.NodeRequirement{
 				NodeSelector: map[string]string{"amd.com/gpu.vram": "192G"},
 				Resources:    resources("amd.com/gpu", "8"),
 			},
-			wantFit:          hwselect.FitHardwareUnknown,
+			wantFit:          placement.FitUnknown,
 			wantMissingLabel: []string{"amd.com/gpu.vram"},
 		},
 		{
 			name:    "a resource no node has is a mismatch, not unknown",
-			req:     hwselect.NodeRequirement{Resources: resources("gpu.intel.com/xe", "1")},
-			wantFit: hwselect.FitNoMatchingNodes,
+			req:     placement.NodeRequirement{Resources: resources("gpu.intel.com/xe", "1")},
+			wantFit: placement.FitNoMatchingNodes,
 		},
 		{
 			name: "another vendor's labels and resources are a mismatch, not unknown",
-			req: hwselect.NodeRequirement{
+			req: placement.NodeRequirement{
 				NodeSelector: map[string]string{"gpu.intel.com/product": "Max-1550"},
 				Resources:    resources("gpu.intel.com/xe", "1"),
 			},
-			wantFit: hwselect.FitNoMatchingNodes,
+			wantFit: placement.FitNoMatchingNodes,
 		},
 		{
 			name: "NotIn and DoesNotExist hold where the label is missing",
-			req: hwselect.NodeRequirement{MatchExpressions: []corev1.NodeSelectorRequirement{
+			req: placement.NodeRequirement{MatchExpressions: []corev1.NodeSelectorRequirement{
 				{Key: "example.com/reserved", Operator: corev1.NodeSelectorOpDoesNotExist},
 				{Key: "example.com/tier", Operator: corev1.NodeSelectorOpNotIn, Values: []string{"batch"}},
 			}},
-			wantFit:   hwselect.FitCompatible,
+			wantFit:   placement.FitCompatible,
 			wantPools: []string{"cpu", "h100", "mi300x", "mi300x"},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			m := hwselect.NewMatcher(cluster())
+			m := placement.NewMatcher(cluster())
 
 			got, err := m.Match(tt.req)
 
@@ -203,58 +203,58 @@ func TestMatcherMatch(t *testing.T) {
 }
 
 func TestMatcherWithoutNodesKnowsNothing(t *testing.T) {
-	m := hwselect.NewMatcher(nil)
+	m := placement.NewMatcher(nil)
 
-	got, err := m.Match(hwselect.NodeRequirement{})
+	got, err := m.Match(placement.NodeRequirement{})
 
 	require.NoError(t, err)
-	assert.Equal(t, hwselect.FitHardwareUnknown, got.Fit)
+	assert.Equal(t, placement.FitUnknown, got.Fit)
 	assert.Empty(t, got.Shapes)
 }
 
 func TestMatcherRejectsInvalidRequirements(t *testing.T) {
 	tests := []struct {
 		name    string
-		req     hwselect.NodeRequirement
+		req     placement.NodeRequirement
 		wantErr string
 	}{
 		{
 			name: "a Gt value that isn't a number",
-			req: hwselect.NodeRequirement{MatchExpressions: []corev1.NodeSelectorRequirement{
+			req: placement.NodeRequirement{MatchExpressions: []corev1.NodeSelectorRequirement{
 				{Key: "nvidia.com/gpu.memory", Operator: corev1.NodeSelectorOpGt, Values: []string{"eighty"}},
 			}},
 			wantErr: "invalid matchExpressions",
 		},
 		{
 			name: "an Exists expression with a value",
-			req: hwselect.NodeRequirement{MatchExpressions: []corev1.NodeSelectorRequirement{
+			req: placement.NodeRequirement{MatchExpressions: []corev1.NodeSelectorRequirement{
 				{Key: "feature.node.kubernetes.io/rdma.available", Operator: corev1.NodeSelectorOpExists, Values: []string{""}},
 			}},
 			wantErr: "invalid matchExpressions",
 		},
 		{
 			name:    "a nodeSelector key that isn't a label key",
-			req:     hwselect.NodeRequirement{NodeSelector: map[string]string{"gpu product": "MI300X"}},
+			req:     placement.NodeRequirement{NodeSelector: map[string]string{"gpu product": "MI300X"}},
 			wantErr: "invalid nodeSelector",
 		},
 		{
 			name:    "a nodeSelector value that isn't a label value",
-			req:     hwselect.NodeRequirement{NodeSelector: map[string]string{"amd.com/gpu.product-name": "MI300X / MI325X"}},
+			req:     placement.NodeRequirement{NodeSelector: map[string]string{"amd.com/gpu.product-name": "MI300X / MI325X"}},
 			wantErr: "invalid nodeSelector",
 		},
 		{
 			name:    "a negative resource",
-			req:     hwselect.NodeRequirement{Resources: resources("amd.com/gpu", "-1")},
+			req:     placement.NodeRequirement{Resources: resources("amd.com/gpu", "-1")},
 			wantErr: "amd.com/gpu must not be negative",
 		},
 		{
 			name:    "a nodeSelector on the hostname",
-			req:     hwselect.NodeRequirement{NodeSelector: map[string]string{corev1.LabelHostname: "h100-a"}},
+			req:     placement.NodeRequirement{NodeSelector: map[string]string{corev1.LabelHostname: "h100-a"}},
 			wantErr: "can't select on kubernetes.io/hostname",
 		},
 		{
 			name: "an expression on the hostname",
-			req: hwselect.NodeRequirement{MatchExpressions: []corev1.NodeSelectorRequirement{
+			req: placement.NodeRequirement{MatchExpressions: []corev1.NodeSelectorRequirement{
 				{Key: corev1.LabelHostname, Operator: corev1.NodeSelectorOpNotIn, Values: []string{"h100-a"}},
 			}},
 			wantErr: "can't select on kubernetes.io/hostname",
@@ -262,7 +262,7 @@ func TestMatcherRejectsInvalidRequirements(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			m := hwselect.NewMatcher(cluster())
+			m := placement.NewMatcher(cluster())
 
 			_, err := m.Match(tt.req)
 
@@ -272,33 +272,33 @@ func TestMatcherRejectsInvalidRequirements(t *testing.T) {
 }
 
 func TestMatcherValidatesRequirementsWithCachedResults(t *testing.T) {
-	m := hwselect.NewMatcher(cluster())
+	m := placement.NewMatcher(cluster())
 	exists := corev1.NodeSelectorRequirement{Key: "pool", Operator: corev1.NodeSelectorOpExists}
 	existsWithValue := exists
 	existsWithValue.Values = []string{""}
 
-	_, err := m.Match(hwselect.NodeRequirement{MatchExpressions: []corev1.NodeSelectorRequirement{exists}})
+	_, err := m.Match(placement.NodeRequirement{MatchExpressions: []corev1.NodeSelectorRequirement{exists}})
 	require.NoError(t, err)
 
-	_, err = m.Match(hwselect.NodeRequirement{MatchExpressions: []corev1.NodeSelectorRequirement{existsWithValue}})
+	_, err = m.Match(placement.NodeRequirement{MatchExpressions: []corev1.NodeSelectorRequirement{existsWithValue}})
 	require.ErrorContains(t, err, "invalid matchExpressions")
 }
 
 func TestMatcherShapesAreCopies(t *testing.T) {
-	m := hwselect.NewMatcher(cluster())
+	m := placement.NewMatcher(cluster())
 	for _, shape := range m.Shapes() {
 		delete(shape.Labels, "pool")
 	}
 
-	got, err := m.Match(hwselect.NodeRequirement{NodeSelector: map[string]string{"pool": "h100"}})
+	got, err := m.Match(placement.NodeRequirement{NodeSelector: map[string]string{"pool": "h100"}})
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"h100"}, pools(m, got))
 }
 
 func TestMatcherCachedResultsAreCopies(t *testing.T) {
-	m := hwselect.NewMatcher(cluster())
-	req := hwselect.NodeRequirement{NodeSelector: map[string]string{"pool": "h100"}}
+	m := placement.NewMatcher(cluster())
+	req := placement.NodeRequirement{NodeSelector: map[string]string{"pool": "h100"}}
 
 	first, err := m.Match(req)
 	require.NoError(t, err)

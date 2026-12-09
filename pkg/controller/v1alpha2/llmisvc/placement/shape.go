@@ -14,9 +14,11 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Package hwselect matches hardware requirements against the nodes of a cluster.
-// It is kind-agnostic: callers translate their own API types into NodeRequirement.
-package hwselect
+// Package placement matches the placement requirements of pods against the nodes
+// of a cluster. It reports whether some node could run the pods; it doesn't
+// reserve or check free capacity, and the scheduler still places the pods. It is
+// kind-agnostic: callers translate their own API types into NodeRequirement.
+package placement
 
 import (
 	"slices"

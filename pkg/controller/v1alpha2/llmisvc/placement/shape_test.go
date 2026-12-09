@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-package hwselect_test
+package placement_test
 
 import (
 	"slices"
@@ -26,7 +26,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/kserve/kserve/pkg/controller/v1alpha2/llmisvc/hwselect"
+	"github.com/kserve/kserve/pkg/controller/v1alpha2/llmisvc/placement"
 )
 
 type nodeOption func(*corev1.Node)
@@ -76,12 +76,12 @@ func TestShapesOf(t *testing.T) {
 	tests := []struct {
 		name  string
 		nodes []corev1.Node
-		want  []hwselect.Shape
+		want  []placement.Shape
 	}{
 		{
 			name:  "no nodes give no shapes",
 			nodes: nil,
-			want:  []hwselect.Shape{},
+			want:  []placement.Shape{},
 		},
 		{
 			name: "nodes that differ only in hostname share a shape",
@@ -89,7 +89,7 @@ func TestShapesOf(t *testing.T) {
 				node("a", mi300x, map[string]string{"amd.com/gpu": "8", "memory": "2Ti"}),
 				node("b", mi300x, map[string]string{"amd.com/gpu": "8", "memory": "2048Gi"}),
 			},
-			want: []hwselect.Shape{{
+			want: []placement.Shape{{
 				Labels:      mi300x,
 				Taints:      []corev1.Taint{},
 				Allocatable: corev1.ResourceList{"amd.com/gpu": resource.MustParse("8"), "memory": resource.MustParse("2Ti")},
@@ -101,7 +101,7 @@ func TestShapesOf(t *testing.T) {
 				node("a", mi300x, map[string]string{"cpu": "192", "memory": "1Gi"}),
 				node("b", mi300x, map[string]string{"cpu": "192000m", "memory": "1073741824"}),
 			},
-			want: []hwselect.Shape{{
+			want: []placement.Shape{{
 				Labels:      mi300x,
 				Taints:      []corev1.Taint{},
 				Allocatable: corev1.ResourceList{"cpu": resource.MustParse("192"), "memory": resource.MustParse("1Gi")},
@@ -113,7 +113,7 @@ func TestShapesOf(t *testing.T) {
 				node("a", mi300x, map[string]string{"amd.com/gpu": "8", "memory": "2Ti"}),
 				node("b", mi300x, map[string]string{"amd.com/gpu": "8", "memory": "2049Gi"}),
 			},
-			want: []hwselect.Shape{
+			want: []placement.Shape{
 				{
 					Labels:      mi300x,
 					Taints:      []corev1.Taint{},
@@ -132,7 +132,7 @@ func TestShapesOf(t *testing.T) {
 				node("a", mi300x, eightGPUs, tainted(reserved, gpuTaint)),
 				node("b", mi300x, eightGPUs, tainted(gpuTaintAddedLater, reserved)),
 			},
-			want: []hwselect.Shape{{
+			want: []placement.Shape{{
 				Labels:      mi300x,
 				Taints:      []corev1.Taint{gpuTaint, reserved},
 				Allocatable: corev1.ResourceList{"amd.com/gpu": resource.MustParse("8")},
@@ -144,7 +144,7 @@ func TestShapesOf(t *testing.T) {
 				node("open", mi300x, eightGPUs),
 				node("reserved", mi300x, eightGPUs, tainted(reserved)),
 			},
-			want: []hwselect.Shape{
+			want: []placement.Shape{
 				{
 					Labels:      mi300x,
 					Taints:      []corev1.Taint{},
@@ -163,7 +163,7 @@ func TestShapesOf(t *testing.T) {
 				node("open", mi300x, eightGPUs),
 				node("cordoned", mi300x, eightGPUs, cordoned),
 			},
-			want: []hwselect.Shape{{
+			want: []placement.Shape{{
 				Labels:      mi300x,
 				Taints:      []corev1.Taint{},
 				Allocatable: corev1.ResourceList{"amd.com/gpu": resource.MustParse("8")},
@@ -172,7 +172,7 @@ func TestShapesOf(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := hwselect.ShapesOf(tt.nodes)
+			got := placement.ShapesOf(tt.nodes)
 
 			assert.Len(t, got, len(tt.want))
 			for i := range min(len(got), len(tt.want)) {
@@ -194,5 +194,5 @@ func TestShapesOfIgnoresNodeOrder(t *testing.T) {
 	reversed := slices.Clone(nodes)
 	slices.Reverse(reversed)
 
-	assert.Equal(t, hwselect.ShapesOf(nodes), hwselect.ShapesOf(reversed))
+	assert.Equal(t, placement.ShapesOf(nodes), placement.ShapesOf(reversed))
 }

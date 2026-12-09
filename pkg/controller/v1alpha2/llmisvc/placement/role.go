@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-package hwselect
+package placement
 
 import (
 	"fmt"
@@ -23,7 +23,7 @@ import (
 )
 
 // RoleResult is how a role's requirements fit. A role is a workload whose pods
-// need their own hardware, named by the caller. Its requirements are
+// need their own nodes, named by the caller. Its requirements are
 // alternatives, and the first one that fits wins.
 type RoleResult struct {
 	Result
@@ -34,9 +34,9 @@ type RoleResult struct {
 
 // MatchRole matches a role's alternatives in order and stops at the first that
 // fits. A role without requirements fits any cluster, even one without nodes,
-// while an empty alternative needs a node, so without nodes it is
-// HardwareUnknown. When none fits, the result is HardwareUnknown if any
-// alternative is, with what any of them misses, and NoMatchingNodes otherwise.
+// while an empty alternative needs a node, so without nodes it is Unknown. When
+// none fits, the result is Unknown if any alternative is, with what any of them
+// misses, and NoMatchingNodes otherwise.
 func (m *Matcher) MatchRole(alternatives []NodeRequirement) (RoleResult, error) {
 	if len(alternatives) == 0 {
 		return RoleResult{Result: Result{Fit: FitCompatible}, Requirement: -1}, nil
@@ -51,8 +51,8 @@ func (m *Matcher) MatchRole(alternatives []NodeRequirement) (RoleResult, error) 
 		if result.Fit == FitCompatible {
 			return RoleResult{Result: result, Requirement: i}, nil
 		}
-		if result.Fit == FitHardwareUnknown {
-			combined.Fit = FitHardwareUnknown
+		if result.Fit == FitUnknown {
+			combined.Fit = FitUnknown
 		}
 		combined.MissingLabels = append(combined.MissingLabels, result.MissingLabels...)
 	}
@@ -75,16 +75,16 @@ func (m *Matcher) MatchRoles(roles map[string][]NodeRequirement) (map[string]Rol
 }
 
 // CombineRoles is the fit of a candidate whose roles fit as given: Compatible
-// only when every role is, NoMatchingNodes when any role is, and
-// HardwareUnknown otherwise.
+// only when every role is, NoMatchingNodes when any role is, and Unknown
+// otherwise.
 func CombineRoles(results map[string]RoleResult) Fit {
 	fit := FitCompatible
 	for _, result := range results {
 		switch result.Fit {
 		case FitNoMatchingNodes:
 			return FitNoMatchingNodes
-		case FitHardwareUnknown:
-			fit = FitHardwareUnknown
+		case FitUnknown:
+			fit = FitUnknown
 		}
 	}
 	return fit

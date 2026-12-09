@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-package hwselect
+package placement
 
 import (
 	"fmt"
@@ -49,15 +49,14 @@ const (
 	// FitCompatible means at least one node shape matches.
 	FitCompatible Fit = "Compatible"
 	// FitNoMatchingNodes means no node shape matches. A resource no node has
-	// counts as absent hardware, since pods that request it can't schedule
-	// either.
+	// is a mismatch, since pods that request it can't schedule either.
 	FitNoMatchingNodes Fit = "NoMatchingNodes"
-	// FitHardwareUnknown means no node shape matches and the nodes can't tell
-	// whether one would: there are no nodes, or nodes have the requested
-	// resources but none publishes a label the requirement needs. A missing
-	// label is never a match, except that NotIn and DoesNotExist hold where a
-	// label is missing, as in the scheduler.
-	FitHardwareUnknown Fit = "HardwareUnknown"
+	// FitUnknown means no node shape matches and the nodes can't tell whether
+	// one would: there are no nodes, or nodes have the requested resources but
+	// none publishes a label the requirement needs. A missing label is never a
+	// match, except that NotIn and DoesNotExist hold where a label is missing,
+	// as in the scheduler.
+	FitUnknown Fit = "Unknown"
 )
 
 // Result is how one requirement fits the cluster's node shapes.
@@ -66,8 +65,9 @@ type Result struct {
 	// Shapes indexes the shapes the requirement matches, in Matcher.Shapes order.
 	Shapes []int
 	// MissingLabels are the label keys the requirement needs that no node
-	// publishes. They explain a HardwareUnknown fit: whatever publishes them,
-	// such as a GPU operator or Node Feature Discovery, isn't installed.
+	// publishes. They explain an Unknown fit on a cluster with nodes: whatever
+	// publishes them, such as a GPU operator or Node Feature Discovery, isn't
+	// installed.
 	MissingLabels []string
 }
 
@@ -146,7 +146,7 @@ func validate(req NodeRequirement) error {
 	if onHostname || slices.ContainsFunc(req.MatchExpressions, func(e corev1.NodeSelectorRequirement) bool {
 		return e.Key == corev1.LabelHostname
 	}) {
-		return fmt.Errorf("a requirement can't select on %s: it names a node, not hardware", corev1.LabelHostname)
+		return fmt.Errorf("a requirement can't select on %s: it names one node, not a kind of node", corev1.LabelHostname)
 	}
 	for _, name := range slices.Sorted(maps.Keys(req.Resources)) {
 		if q := req.Resources[name]; q.Sign() < 0 {
@@ -187,7 +187,7 @@ func (m *Matcher) match(req NodeRequirement) Result {
 
 	missing := m.missingLabels(req)
 	if len(m.shapes) == 0 || (resourcesFound && len(missing) > 0) {
-		result.Fit = FitHardwareUnknown
+		result.Fit = FitUnknown
 		result.MissingLabels = missing
 	}
 	return result
