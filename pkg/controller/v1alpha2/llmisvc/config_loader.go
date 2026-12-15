@@ -23,6 +23,7 @@ import (
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	k8stypes "k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -107,6 +108,14 @@ type FeatureGates struct {
 	// presets from an earlier release (see LLM_INFERENCE_SERVICE_CONFIG_PREFIX) do not
 	// carry the default and keep their workloads unless they set the annotation.
 	DisaggregatedSet bool `json:"disaggregatedSet,omitempty"`
+
+	// PlacementEligibility enables filtering candidate configs by the cluster's
+	// nodes: a config whose placement requirements no node meets isn't selected.
+	// It doesn't check free capacity; the scheduler still places the pods.
+	//
+	// Unlike DisaggregatedSet, a change takes effect only after the controller
+	// restarts, because the gate decides which informers are registered at startup.
+	PlacementEligibility bool `json:"placementEligibility,omitempty"`
 }
 
 // LLMISVCConfig holds LLMInferenceService controller settings read from the "llmisvc"
@@ -157,6 +166,7 @@ type Config struct {
 	TLSMinVersion           string `json:"tlsMinVersion,omitempty"`
 	TLSCipherSuites         string `json:"tlsCipherSuites,omitempty"`
 	TLSCipherSuitesOpenSSL  string `json:"tlsCipherSuitesOpenSSL,omitempty"`
+	EPPMaxRequestBodySize   string `json:"eppMaxRequestBodySize,omitempty"`
 
 	ModelBasedRoutingHeaderName string                `json:"modelBasedRoutingHeaderName,omitempty"`
 	ModelBasedRoutingMode       ModelBasedRoutingMode `json:"modelBasedRoutingMode,omitempty"`
@@ -226,6 +236,7 @@ func NewConfig(ingressConfig *v1beta1.IngressConfig, storageConfig *types.Storag
 		TLSMinVersion:               ingressConfig.LLMInferenceServiceTLSMinVersion,
 		TLSCipherSuites:             ingressConfig.LLMInferenceServiceTLSCipherSuites,
 		TLSCipherSuitesOpenSSL:      openSSLCiphers,
+		EPPMaxRequestBodySize:       ingressConfig.LLMInferenceServiceEPPMaxRequestBodySize,
 		ModelBasedRoutingHeaderName: ingressConfig.ModelBasedRoutingHeaderName,
 		ModelBasedRoutingMode:       parseModelBasedRoutingMode(ingressConfig.ModelBasedRoutingMode),
 		LoRAModelRoutingStrategy:    LoRAModelRoutingStrategy(ingressConfig.LoRAModelRoutingStrategy),
@@ -300,8 +311,12 @@ func toConfig(isvcConfigMap *corev1.ConfigMap) (*Config, error) {
 	}
 	ingressConfig.LLMInferenceServiceTLSMinVersion = strings.TrimSpace(ingressConfig.LLMInferenceServiceTLSMinVersion)
 	ingressConfig.LLMInferenceServiceTLSCipherSuites = normalizeCipherSuites(ingressConfig.LLMInferenceServiceTLSCipherSuites)
+	ingressConfig.LLMInferenceServiceEPPMaxRequestBodySize = strings.TrimSpace(ingressConfig.LLMInferenceServiceEPPMaxRequestBodySize)
 	if err := kservetls.Validate(ingressConfig.LLMInferenceServiceTLSMinVersion, ingressConfig.LLMInferenceServiceTLSCipherSuites); err != nil {
 		return nil, fmt.Errorf("invalid LLMInferenceService TLS configuration: %w", err)
+	}
+	if err := validateEPPMaxRequestBodySize(ingressConfig.LLMInferenceServiceEPPMaxRequestBodySize); err != nil {
+		return nil, fmt.Errorf("invalid LLMInferenceServiceEPPMaxRequestBodySize: %w", err)
 	}
 
 	storageInitializerConfig, errConvert := v1beta1.GetStorageInitializerConfigs(isvcConfigMap)
@@ -343,4 +358,26 @@ func normalizeCipherSuites(cipherSuites string) string {
 		normalized = append(normalized, strings.TrimSpace(cipherSuite))
 	}
 	return strings.Join(normalized, ",")
+}
+
+func validateEPPMaxRequestBodySize(value string) error {
+	if value == "" {
+		return nil
+	}
+
+	quantityValue := value
+	if len(quantityValue) > 1 && (quantityValue[len(quantityValue)-1] == 'B' || quantityValue[len(quantityValue)-1] == 'b') {
+		quantityValue = quantityValue[:len(quantityValue)-1]
+	}
+	quantity, err := resource.ParseQuantity(quantityValue)
+	if err != nil {
+		return fmt.Errorf("%q must be a non-negative whole-byte Kubernetes quantity, such as 64Mi or 0: %w", value, err)
+	}
+	if quantity.Sign() < 0 {
+		return fmt.Errorf("%q must be a non-negative whole-byte Kubernetes quantity, such as 64Mi or 0", value)
+	}
+	if _, ok := quantity.AsInt64(); !ok {
+		return fmt.Errorf("%q must be a non-negative whole-byte Kubernetes quantity, such as 64Mi or 0", value)
+	}
+	return nil
 }

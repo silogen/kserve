@@ -70,6 +70,64 @@ func TestLoadConfigValidatesAndNormalizesTLSProfile(t *testing.T) {
 	require.ErrorContains(t, err, "unrecognized TLS version")
 }
 
+func TestLoadConfigValidatesEPPMaxRequestBodySize(t *testing.T) {
+	tests := []struct {
+		name    string
+		value   string
+		want    string
+		wantErr string
+	}{
+		{
+			name:  "empty leaves the limit unset",
+			value: "",
+		},
+		{
+			name:  "binary size with byte suffix is trimmed",
+			value: " 64MiB ",
+			want:  "64MiB",
+		},
+		{
+			name:    "invalid unit fails config loading",
+			value:   "64invalid",
+			wantErr: "non-negative whole-byte Kubernetes quantity",
+		},
+		{
+			name:  "zero disables the limit",
+			value: "0",
+			want:  "0",
+		},
+		{
+			name:    "negative size fails config loading",
+			value:   "-1Mi",
+			wantErr: "non-negative whole-byte Kubernetes quantity",
+		},
+		{
+			name:    "fractional byte count fails config loading",
+			value:   "1.5",
+			wantErr: "non-negative whole-byte Kubernetes quantity",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cm := fixture.InferenceServiceCfgMap(constants.KServeNamespace)
+			if tt.value != "" {
+				fixture.SetIngressConfigKey(cm, "llmInferenceServiceEPPMaxRequestBodySize", tt.value)
+			}
+			c := fake.NewClientBuilder().WithScheme(clientgoscheme.Scheme).WithObjects(cm).Build()
+
+			got, err := llmisvc.LoadConfig(t.Context(), c)
+
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tt.want, got.EPPMaxRequestBodySize)
+		})
+	}
+}
+
 func TestLoadConfigLoRAModelRoutingStrategy(t *testing.T) {
 	for _, tt := range []struct {
 		input   string
@@ -226,10 +284,11 @@ func TestLoadConfig(t *testing.T) {
 
 func TestNewLLMISVCConfig(t *testing.T) {
 	tests := []struct {
-		name                 string
-		configMapData        map[string]string
-		wantErr              bool
-		wantDisaggregatedSet bool
+		name                     string
+		configMapData            map[string]string
+		wantErr                  bool
+		wantDisaggregatedSet     bool
+		wantPlacementEligibility bool
 	}{
 		{
 			// The key is not shipped in the default ConfigMap, so this is the
@@ -265,6 +324,13 @@ func TestNewLLMISVCConfig(t *testing.T) {
 				"llmisvc": `{"featureGates":{"disaggregatedSet":false}}`,
 			},
 			wantDisaggregatedSet: false,
+		},
+		{
+			name: "placementEligibility can be enabled",
+			configMapData: map[string]string{
+				"llmisvc": `{"featureGates":{"placementEligibility":true}}`,
+			},
+			wantPlacementEligibility: true,
 		},
 		{
 			// Decoding is deliberately tolerant of unknown fields, so a typo in a gate
@@ -307,6 +373,10 @@ func TestNewLLMISVCConfig(t *testing.T) {
 				t.Errorf("FeatureGates.DisaggregatedSet = %v, want %v",
 					got.FeatureGates.DisaggregatedSet, tt.wantDisaggregatedSet)
 			}
+			if got.FeatureGates.PlacementEligibility != tt.wantPlacementEligibility {
+				t.Errorf("FeatureGates.PlacementEligibility = %v, want %v",
+					got.FeatureGates.PlacementEligibility, tt.wantPlacementEligibility)
+			}
 		})
 	}
 }
@@ -323,6 +393,8 @@ func TestLoadConfigFeatureGates(t *testing.T) {
 		require.NoError(t, err)
 		require.False(t, got.FeatureGates.DisaggregatedSet,
 			"the DisaggregatedSet gate must be off for a cluster that never set the llmisvc key")
+		require.False(t, got.FeatureGates.PlacementEligibility,
+			"the PlacementEligibility gate must be off for a cluster that never set the llmisvc key")
 	})
 
 	t.Run("gate is propagated when enabled", func(t *testing.T) {
