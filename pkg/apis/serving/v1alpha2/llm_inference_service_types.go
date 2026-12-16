@@ -138,6 +138,110 @@ type LLMInferenceServiceSpec struct {
 	// When multiple baseRefs are provided, the last one in the list overrides previous ones.
 	// +optional
 	BaseRefs []corev1.LocalObjectReference `json:"baseRefs,omitempty"`
+
+	// Selection describes when this config can be selected for a service: the
+	// placement requirements of its pods. It is only permitted on
+	// `LLMInferenceServiceConfig`; a service that sets it is rejected.
+	// +optional
+	Selection *SelectionSpec `json:"selection,omitempty"`
+}
+
+// SelectionSpec describes when an LLMInferenceServiceConfig can be selected for a
+// service. It is read by KServe and never becomes part of a workload.
+type SelectionSpec struct {
+	// Requirements are the placement requirements of the config's model-server
+	// pods (decode and prefill, with their workers), as a list of alternatives:
+	// the config fits a cluster when any one entry does. Router and scheduler
+	// pods are not covered. The requirements apply to every role that sets none
+	// of its own under roles. A config without requirements fits any cluster.
+	// +optional
+	// +listType=atomic
+	Requirements []LabeledPlacementRequirement `json:"requirements,omitempty"`
+
+	// Roles sets requirements for single roles, in place of the top-level
+	// requirements. The config fits a cluster only when every role does. An entry
+	// for a role the final service doesn't have is ignored.
+	// +optional
+	Roles *RoleRequirements `json:"roles,omitempty"`
+}
+
+// LabeledPlacementRequirement is one alternative in the top-level list of
+// requirements, with optional labels that describe it.
+type LabeledPlacementRequirement struct {
+	// Labels describe this alternative, for example the hardware target it
+	// names, in addition to the config's own metadata.labels. They let one
+	// config cover several hardware targets. Only top-level alternatives carry
+	// labels; the alternatives of a single role don't.
+	// +optional
+	Labels map[string]string `json:"labels,omitempty"`
+
+	PlacementRequirement `json:",inline"`
+}
+
+// PlacementRequirement is one alternative in a list of requirements. Everything
+// set in it must hold at once.
+type PlacementRequirement struct {
+	// Node is what one pod needs from the node it runs on.
+	// +optional
+	Node *NodeRequirement `json:"node,omitempty"`
+}
+
+// NodeRequirement mirrors the scheduling fields of a pod. A node matches when it
+// carries the nodeSelector labels, satisfies the matchExpressions and has the
+// resources. A node that has the resources matches even while other pods use them.
+type NodeRequirement struct {
+	// Resources are what one pod requests, compared with the node's allocatable
+	// resources.
+	// +optional
+	Resources corev1.ResourceList `json:"resources,omitempty"`
+
+	// NodeSelector lists labels the node must carry, as in the pod's nodeSelector.
+	// +optional
+	NodeSelector map[string]string `json:"nodeSelector,omitempty"`
+
+	// MatchExpressions are node label expressions that form one node affinity
+	// term: all of them must hold.
+	// +optional
+	// +listType=atomic
+	MatchExpressions []corev1.NodeSelectorRequirement `json:"matchExpressions,omitempty"`
+}
+
+// RoleRequirements holds the requirements of single roles. A role is a workload
+// whose pods need their own nodes.
+type RoleRequirements struct {
+	// Decode is the main workload: the decode workload of a service with
+	// prefill, and the only workload of a service without.
+	// +optional
+	Decode *RoleRequirement `json:"decode,omitempty"`
+
+	// Prefill is the prefill workload of a service with prefill.
+	// +optional
+	Prefill *RoleRequirement `json:"prefill,omitempty"`
+}
+
+// RoleRequirement holds the requirements of one role.
+type RoleRequirement struct {
+	// Requirements are the alternatives for this role's pods, in place of the
+	// top-level requirements. When omitted, the top-level requirements apply.
+	// +optional
+	// +listType=atomic
+	// +kubebuilder:validation:MinItems=1
+	Requirements []PlacementRequirement `json:"requirements,omitempty"`
+
+	// Worker sets requirements for the worker pods of a multi-node role. Without
+	// it, the workers have the same requirements as the role.
+	// +optional
+	Worker *WorkerRequirement `json:"worker,omitempty"`
+}
+
+// WorkerRequirement holds the requirements of a role's worker pods.
+type WorkerRequirement struct {
+	// Requirements are the alternatives for the worker pods, in place of the
+	// role's requirements. When omitted, the role's requirements apply.
+	// +optional
+	// +listType=atomic
+	// +kubebuilder:validation:MinItems=1
+	Requirements []PlacementRequirement `json:"requirements,omitempty"`
 }
 
 // WorkloadSpec defines the configuration for a deployment workload, such as replicas and pod specifications.
@@ -378,7 +482,7 @@ type LoRASpec struct {
 
 // StorageInitializerSpec defines the configuration for the storage initializer.
 // The storage initializer is an initContainer responsible for downloading model artifacts
-// from remote storage (s3://, hf://) before the main container starts.
+// from remote storage (s3://, hf://, modelscope://) before the main container starts.
 //
 // Example - Disable storage initializer:
 //
@@ -391,7 +495,7 @@ type LoRASpec struct {
 //	  enabled: true
 type StorageInitializerSpec struct {
 	// Enabled controls whether the storage-initializer initContainer is created.
-	// When nil or true, storage-initializer is created for applicable URIs (s3://, hf://).
+	// When nil or true, storage-initializer is created for applicable URIs (s3://, hf://, modelscope://).
 	// When explicitly set to false, storage-initializer creation is skipped.
 	// This is useful when models are pre-loaded via alternative mechanisms (e.g., custom init containers, modelcars).
 	// Default: true (nil is treated as true for backward compatibility)
@@ -767,20 +871,22 @@ type GatewayObjectReference struct {
 	SectionName *gwapiv1.SectionName `json:"sectionName,omitempty"`
 }
 
-// ObservedGateway is a Gateway reference with the listeners and HTTPRoutes
-// bound to this service through it. Used in status to record observed routing topology.
+// ObservedGateway is a Gateway this service is configured to use, with the
+// listeners it targets and the HTTPRoutes of the service that name the Gateway as
+// a parent. Used in status to record observed routing topology.
 type ObservedGateway struct {
 	// Embedded ObjectReference carries group, kind, name, namespace of the Gateway.
 	gwapiv1.ObjectReference `json:",inline"`
 
-	// Listeners lists the SectionNames of the Gateway listeners that accepted
-	// routes from this service. Nil means the route targets all listeners
-	// (no SectionName was specified on the parentRef).
+	// Listeners lists the SectionNames of the Gateway listeners this service
+	// targets, whether or not they accepted its routes. Nil means all listeners
+	// (no SectionName was specified on the parentRef or gateway ref).
 	// +optional
 	// +listType=atomic
 	Listeners []gwapiv1.SectionName `json:"listeners,omitempty"`
 
-	// HTTPRoutes lists the HTTPRoutes bound to this service through this Gateway.
+	// HTTPRoutes lists the HTTPRoutes of this service that name this Gateway as a
+	// parent, whether or not the Gateway accepted them.
 	// +optional
 	// +listType=atomic
 	HTTPRoutes []gwapiv1.ObjectReference `json:"httpRoutes,omitempty"`
@@ -796,14 +902,63 @@ type ObservedSchedulerStatus struct {
 	// Service is the EPP Service observed for this service.
 	// +optional
 	Service *gwapiv1.ObjectReference `json:"service,omitempty"`
+
+	// Features reports EPP features as configured in the scheduler Deployment
+	// the controller manages. Unset when the service references an
+	// InferencePool instead of managing one.
+	// +optional
+	Features *SchedulerFeatures `json:"features,omitempty"`
 }
 
+// SchedulerFeatures reports EPP features as configured in the scheduler
+// Deployment, not as running: the SchedulerWorkloadReady condition says
+// whether the EPP runs. Like the rest of ObservedSchedulerStatus, it reflects
+// the last successful routing reconciliation and can lag the Deployment while
+// the Ready condition is False.
+type SchedulerFeatures struct {
+	// FlowControl reports whether the EPP starts with the flowControl feature
+	// gate. Only then does it queue requests and serve them by
+	// InferenceObjective priority; without it, priorities of 0 and above are
+	// treated the same. Read from featureGates in the scheduler config, then
+	// --feature-gates on the "main" container, the last entry naming the gate
+	// deciding. Absent until a controller that reports it reconciles the
+	// service; older controllers do not maintain it.
+	// +optional
+	FlowControl FlowControlState `json:"flowControl,omitempty"`
+}
+
+// FlowControlState is the state of the EPP flowControl feature gate. Treat a
+// value this list does not name as Unknown.
+// +kubebuilder:validation:Enum=Enabled;Disabled;Unknown
+type FlowControlState string
+
+const (
+	// FlowControlEnabled indicates the last setting of the gate turns it on.
+	FlowControlEnabled FlowControlState = "Enabled"
+	// FlowControlDisabled indicates nothing sets the gate, which the EPP
+	// versions KServe ships leave off, or the last setting turns it off.
+	FlowControlDisabled FlowControlState = "Disabled"
+	// FlowControlUnknown indicates the controller cannot determine the setting
+	// from the Deployment, for example when the config comes from
+	// --config-file, a value is a $(VAR) reference, the EPP runs from a shell
+	// script, or a value is one the EPP rejects at start-up.
+	FlowControlUnknown FlowControlState = "Unknown"
+)
+
 // RouterStatus records the networking resources observed during the last
-// successful routing reconciliation. Nil when routing is not configured or
-// the service is stopped.
+// successful routing reconciliation.
+// Nil when the service is stopped or has no route, no gateway refs and no scheduler.
 type RouterStatus struct {
-	// Gateways lists the Gateway resources observed as attached to this service,
-	// each with the listeners and HTTPRoutes bound through them.
+	// Gateways lists the Gateways this service is configured to use: the parents
+	// of its HTTPRoutes or, without spec.router.route, the Gateways in
+	// spec.router.gateway.refs. Being listed does not mean that a Gateway accepted
+	// the service: after it rejects a route, the Gateway and the route stay listed.
+	// The HTTPRoutesReady condition is True only when every listed Gateway has
+	// accepted its routes. Without a route, httpRoutes is empty and HTTPRoutesReady
+	// does not apply. InferencePoolReady is then True only when the listed Gateways
+	// that report on the InferencePool, at least one, have all accepted it; it does
+	// not say which ones did. Empty when the service has neither a route nor gateway
+	// refs.
 	// +optional
 	// +listType=atomic
 	Gateways []ObservedGateway `json:"gateways,omitempty"`
@@ -897,12 +1052,23 @@ type WorkloadStatus struct {
 type SourcedAddress struct {
 	duckv1.Addressable `json:",inline"`
 
-	// Origin identifies the networking resource (e.g., Gateway) that
-	// produced this address. Nil when the origin is unknown or when
-	// the address was converted from an older API version.
+	// Origin identifies the networking resource that produced this address,
+	// usually a Gateway. Other kinds are possible, so match on group, kind,
+	// namespace and name. An origin does not mean that the Gateway accepted the
+	// route (see status.router.gateways). Nil for the in-cluster address of a
+	// service without a route, which points at the workload Service, and when the
+	// address was converted from an older API version.
 	// +optional
 	Origin *gwapiv1.ObjectReference `json:"origin,omitempty"`
 
+	// Models lists the model names to use in requests to this address: the base
+	// model first, then each named LoRA adapter. Each is listed by its qualified
+	// name, publishers/<namespace>/models/<name>, so the first entry is the
+	// qualified name of the base model. An address with a path also lists the plain
+	// <name> after each qualified one; an address at the root path does not. The
+	// names come from the spec and are not checked against the model server: a
+	// server that registers only the plain name can reject a qualified one. Empty
+	// whenever origin is nil.
 	Models []ModelSourcedAddressStatus `json:"models,omitempty"`
 }
 
@@ -972,7 +1138,7 @@ type LLMInferenceServiceStatus struct {
 	Addresses []SourcedAddress `json:"addresses,omitempty"`
 
 	// Router records the observed networking topology for this service.
-	// Nil when routing is not configured or the service is stopped.
+	// Nil when the service is stopped or has no route, no gateway refs and no scheduler.
 	// +optional
 	Router *RouterStatus `json:"router,omitempty"`
 
