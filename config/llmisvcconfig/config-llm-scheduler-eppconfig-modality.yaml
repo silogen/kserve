@@ -7,7 +7,8 @@ spec:
   router:
     scheduler:
       config:
-        # Load-only EndpointPickerConfig for vLLM-Omni TTS/TTI modality endpoints.
+        # Load-only EndpointPickerConfig for modality endpoints: vLLM-Omni TTS/TTI
+        # and SGLang Diffusion image/video generation.
         # Mirrors the llm-d diffusion-serving tts/t2i profiles: diffusion and
         # speech synthesis expose no prefix/KV-cache signal and the EPP
         # tokenizer produces no TokenizedRequest for audio/image inputs, so the

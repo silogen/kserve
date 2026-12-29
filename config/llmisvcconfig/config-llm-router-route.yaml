@@ -129,7 +129,8 @@ spec:
               timeouts:
                 backendRequest: 0s
                 request: 0s
-            # Modality endpoints served by vLLM-Omni (TTS + image generation).
+            # Modality endpoints served by vLLM-Omni (TTS + image generation) and
+            # SGLang Diffusion (image generation and edits).
             # Mirrors the llm-d diffusion-serving multi-endpoint HTTPRoute paths
             # with a 600s request timeout for long generations. Rules are grouped
             # by rewrite target (/v1/audio, /v1/images) instead of per-endpoint:
