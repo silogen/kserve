@@ -150,8 +150,8 @@ For prefill-decode examples with RDMA:
 UCX and NCCL pin the memory they register with the RDMA NIC. That needs the `IPC_LOCK` capability or a locked-memory
 limit (`ulimit -l`) high enough for the engine's buffers. The engines run as UID 2000, and Linux doesn't give a
 capability added in `securityContext` to a non-root process, so adding `IPC_LOCK` has no effect. Kubernetes has no
-per-pod limit either. The limit comes from the container runtime on the node, which often has the kernel's default of
-8 MiB.
+per-pod limit either. The limit comes from the container runtime on the node, which inherits it from the service that
+starts it. On systemd hosts that's `DefaultLimitMEMLOCK`, which is 8 MiB unless it's been changed.
 
 With a limit that low, the engine logs `[Infer RoCE] WARNING: max locked memory is 8192 KiB` at startup. UCX then
 repeats `ibv_reg_mr(...) failed: Cannot allocate memory`, and the engine never becomes ready.
