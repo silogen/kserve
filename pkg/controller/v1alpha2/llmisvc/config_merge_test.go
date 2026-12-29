@@ -22,6 +22,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -2953,6 +2954,92 @@ func TestPresetsInlineNixlConnector(t *testing.T) {
 			g.Expect(strings.Join(findMainContainerForConfigMergeTest(t, containers).Command, " ")).To(ContainSubstring(tt.wantArg))
 		})
 	}
+}
+
+// TestPresetsRoCEMemlockWarning runs the memlock check of every preset's RoCE block with
+// ulimit and awk replaced by shell functions, so the limit and the effective capabilities
+// can be set without RDMA hardware or privileges.
+func TestPresetsRoCEMemlockWarning(t *testing.T) {
+	bashPath, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash not available")
+	}
+
+	presets, err := filepath.Glob(filepath.Join(ktesting.ProjectRoot(), "config", "llmisvcconfig", "config-llm-*.yaml"))
+	if err != nil {
+		t.Fatalf("listing presets: %v", err)
+	}
+
+	const warning = "[Infer RoCE] WARNING: max locked memory is 8192 KiB"
+	tests := []struct {
+		name        string
+		memlock     string
+		capEff      string
+		wantWarning bool
+	}{
+		{name: "non-root under the 8 MiB default warns", memlock: "8192", capEff: "0000000000000000", wantWarning: true},
+		{name: "root without IPC_LOCK warns", memlock: "8192", capEff: "00000000a80425fb", wantWarning: true},
+		{name: "root with IPC_LOCK stays quiet", memlock: "8192", capEff: "00000000a80465fb"},
+		{name: "unlimited memlock from the runtime stays quiet", memlock: "unlimited", capEff: "0000000000000000"},
+	}
+
+	checks := 0
+	for _, preset := range presets {
+		data, err := os.ReadFile(filepath.Clean(preset))
+		if err != nil {
+			t.Fatalf("reading %s: %v", preset, err)
+		}
+		blocks := strings.Count(string(data), `if [ "$KSERVE_INFER_ROCE" = "true" ]; then`)
+		snippets := memlockChecks(string(data))
+		if len(snippets) != blocks {
+			t.Fatalf("%s: %d RoCE blocks but %d memlock checks", filepath.Base(preset), blocks, len(snippets))
+		}
+		checks += len(snippets)
+
+		for i, snippet := range snippets {
+			for _, tc := range tests {
+				t.Run(filepath.Base(preset)+"/"+strconv.Itoa(i)+"/"+tc.name, func(t *testing.T) {
+					g := NewWithT(t)
+
+					script := "ulimit() { echo \"$FAKE_MEMLOCK\"; }\nawk() { echo \"$FAKE_CAPEFF\"; }\n" + snippet
+					cmd := exec.CommandContext(t.Context(), bashPath, "-c", script) // #nosec G204 -- test input, not user data
+					cmd.Env = append(cmd.Environ(), "FAKE_MEMLOCK="+tc.memlock, "FAKE_CAPEFF="+tc.capEff)
+					out, runErr := cmd.CombinedOutput()
+					g.Expect(runErr).ToNot(HaveOccurred(), "bash execution failed: %s", string(out))
+
+					if tc.wantWarning {
+						g.Expect(string(out)).To(ContainSubstring(warning))
+					} else {
+						g.Expect(string(out)).To(BeEmpty())
+					}
+				})
+			}
+		}
+	}
+
+	if checks == 0 {
+		t.Fatal("no RoCE block found in the presets")
+	}
+}
+
+// memlockChecks returns each memlock check in a preset, from the ulimit call to the fi that
+// closes its if.
+func memlockChecks(preset string) []string {
+	var checks []string
+	lines := strings.Split(preset, "\n")
+	for i, line := range lines {
+		if strings.TrimSpace(line) != "memlock_kib=$(ulimit -l)" {
+			continue
+		}
+		indent := line[:len(line)-len(strings.TrimLeft(line, " "))]
+		for j := i + 1; j < len(lines); j++ {
+			if lines[j] == indent+"fi" {
+				checks = append(checks, strings.Join(lines[i:j+1], "\n"))
+				break
+			}
+		}
+	}
+	return checks
 }
 
 func mustParseURL(s string) apis.URL {

@@ -26,8 +26,10 @@ annotations. It has two modes:
   recognize `--load-format modelexpress`; older versions need `VLLM_PLUGINS=modelexpress`.
 - A running ModelExpress server. [`setup-modelexpress.sh`](../../../../test/scripts/gh-actions/setup-modelexpress.sh)
   installs one with the upstream chart and the Kubernetes metadata backend.
-- For peer transfer over RDMA: an RDMA device resource on the engine pods and the `IPC_LOCK`
-  capability, as in the native `s3://` example. KServe adds neither.
+- For peer transfer over RDMA: an RDMA device resource on the engine pods, as in the native `s3://`
+  example, and enough locked memory for the engine. KServe adds neither. `IPC_LOCK` alone isn't enough,
+  because the engine runs as a non-root user (see
+  [Locked Memory for RDMA](../single-node-gpu/README.md#locked-memory-for-rdma)).
 
 ## Examples
 

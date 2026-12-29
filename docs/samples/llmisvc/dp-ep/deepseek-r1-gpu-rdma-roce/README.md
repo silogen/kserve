@@ -7,6 +7,8 @@ expert parallelism (EP) across multiple nodes with GPU acceleration.
 
 - Kubernetes cluster with GPU nodes
 - RoCE (RDMA over Converged Ethernet) network configuration
+- Enough locked memory for the engines, see
+  [Locked Memory for RDMA](../../single-node-gpu/README.md#locked-memory-for-rdma)
 - Model weights stored in PVC (recommended) or accessible via HuggingFace
 - Service account with HuggingFace access (`hfsa`) - see
   the [HuggingFace authentication guide](https://kserve.github.io/website/docs/model-serving/storage/providers/hf?_highlight=hf_toke#private-hugging-face-models)
