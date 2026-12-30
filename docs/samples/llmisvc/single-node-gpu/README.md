@@ -12,7 +12,8 @@ testing, or production deployments of smaller models (e.g., 7B parameter models)
 
 - Kubernetes cluster with GPU nodes
 - Model weights accessible via HuggingFace or PVC
-- For prefill-decode examples: RoCE network configuration and RDMA support
+- For prefill-decode examples: RoCE network configuration and RDMA support, and enough locked memory for the
+  engines (see [Locked Memory for RDMA](#locked-memory-for-rdma))
 
 ## Examples
 
@@ -144,6 +145,57 @@ For prefill-decode examples with RDMA:
 
 - 1 `rdma/roce_gdr` resource
 
+## Locked Memory for RDMA
+
+UCX and NCCL pin the memory they register with the RDMA NIC. That needs the `IPC_LOCK` capability or a locked-memory
+limit (`ulimit -l`) high enough for the engine's buffers. The engines run as UID 2000, and Linux doesn't give a
+capability added in `securityContext` to a non-root process, so adding `IPC_LOCK` has no effect. Kubernetes has no
+per-pod limit either. The limit comes from the container runtime on the node, which inherits it from the service that
+starts it. On systemd hosts that's `DefaultLimitMEMLOCK`, which is 8 MiB unless it's been changed.
+
+With a limit that low, the engine logs `[Infer RoCE] WARNING: max locked memory is 8192 KiB` at startup. UCX then
+repeats `ibv_reg_mr(...) failed: Cannot allocate memory`, and the engine never becomes ready.
+
+To raise the limit only for the engine pods, give containerd 2.x a runtime handler whose base spec sets
+`RLIMIT_MEMLOCK`, and select it with a RuntimeClass. On each RDMA node, write the base spec:
+
+```bash
+ctr oci spec | python3 -c 'import json, sys
+spec = json.load(sys.stdin)
+spec["process"]["rlimits"] = [{"type": "RLIMIT_MEMLOCK", "hard": 2**64 - 1, "soft": 2**64 - 1}]
+print(json.dumps(spec, indent=2))' > /etc/containerd/rdma-memlock-spec.json
+```
+
+The spec lists only `RLIMIT_MEMLOCK`, so the pods keep the runtime's other limits, such as open files. Then add the
+handler to the containerd configuration, with the same options as your `runc` runtime, and restart containerd:
+
+```toml
+[plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.rdma-memlock]
+  runtime_type = "io.containerd.runc.v2"
+  base_runtime_spec = "/etc/containerd/rdma-memlock-spec.json"
+
+[plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.rdma-memlock.options]
+  SystemdCgroup = true
+```
+
+Create the RuntimeClass. If only some nodes have the handler, add a `scheduling.nodeSelector` for them.
+
+```yaml
+apiVersion: node.k8s.io/v1
+kind: RuntimeClass
+metadata:
+  name: rdma-memlock
+handler: rdma-memlock
+```
+
+Then set `runtimeClassName: rdma-memlock` in `spec.template` and `spec.prefill.template` of the LLMInferenceService.
+The engines keep running as UID 2000 with every capability dropped.
+
+Two other ways work too. Setting `LimitMEMLOCK=infinity` on the systemd service that starts containerd raises the limit
+for every pod on the node. Running the engine container as root with `IPC_LOCK` (`runAsUser: 0`,
+`runAsNonRoot: false` and `capabilities.add: ["IPC_LOCK"]`) gives up the non-root default and needs the `privileged`
+Pod Security level.
+
 ## Prefill-Decode Separation Explained
 
 ### What is Prefill-Decode Separation?
@@ -244,6 +296,8 @@ curl -k https://<route-url>/v1/completions \
 - Verify RoCE network attachment: `kubectl get network-attachment-definitions`
 - Check RDMA device availability: `kubectl describe node <node-name> | grep rdma/roce_gdr`
 - Review UCX logs in pod output
+- If UCX logs `ibv_reg_mr(...) failed: Cannot allocate memory`, raise the locked-memory limit (see
+  [Locked Memory for RDMA](#locked-memory-for-rdma))
 
 ### KV Cache Transfer Failures
 

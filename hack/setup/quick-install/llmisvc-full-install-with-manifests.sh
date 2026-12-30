@@ -2716,6 +2716,15 @@ spec:
               echo "[Infer RoCE] NCCL_IB_HCA=${NCCL_IB_HCA}"
               echo "[Infer RoCE] NVSHMEM_HCA_LIST=${NVSHMEM_HCA_LIST}"
               echo "[Infer RoCE] UCX_NET_DEVICES=${UCX_NET_DEVICES}"
+
+              # RDMA buffers are pinned, which needs CAP_IPC_LOCK or a high enough memlock limit.
+              # A non-root process doesn't get an added IPC_LOCK, and Kubernetes has no per-pod
+              # ulimit, so the limit comes from the node's container runtime.
+              memlock_kib=$(ulimit -l)
+              cap_eff=$(awk '/^CapEff:/ {print $2}' /proc/self/status 2>/dev/null)
+              if [ "${memlock_kib}" != "unlimited" ] && (( (16#${cap_eff:-0} & 0x4000) == 0 )); then
+                  echo "[Infer RoCE] WARNING: max locked memory is ${memlock_kib} KiB and CAP_IPC_LOCK is not in effect, so RDMA memory registration can fail. Raise the memlock limit of the node's container runtime."
+              fi
           else
               echo "[Infer RoCE] WARNING: No active RoCE HCAs found. NCCL_IB_HCA will not be set."
           fi
@@ -3158,6 +3167,15 @@ spec:
               echo "[Infer RoCE] NCCL_IB_HCA=${NCCL_IB_HCA}"
               echo "[Infer RoCE] NVSHMEM_HCA_LIST=${NVSHMEM_HCA_LIST}"
               echo "[Infer RoCE] UCX_NET_DEVICES=${UCX_NET_DEVICES}"
+
+              # RDMA buffers are pinned, which needs CAP_IPC_LOCK or a high enough memlock limit.
+              # A non-root process doesn't get an added IPC_LOCK, and Kubernetes has no per-pod
+              # ulimit, so the limit comes from the node's container runtime.
+              memlock_kib=$(ulimit -l)
+              cap_eff=$(awk '/^CapEff:/ {print $2}' /proc/self/status 2>/dev/null)
+              if [ "${memlock_kib}" != "unlimited" ] && (( (16#${cap_eff:-0} & 0x4000) == 0 )); then
+                  echo "[Infer RoCE] WARNING: max locked memory is ${memlock_kib} KiB and CAP_IPC_LOCK is not in effect, so RDMA memory registration can fail. Raise the memlock limit of the node's container runtime."
+              fi
           else
               echo "[Infer RoCE] WARNING: No active RoCE HCAs found. NCCL_IB_HCA will not be set."
           fi
@@ -3581,6 +3599,15 @@ spec:
               echo "[Infer RoCE] NCCL_IB_HCA=${NCCL_IB_HCA}"
               echo "[Infer RoCE] NVSHMEM_HCA_LIST=${NVSHMEM_HCA_LIST}"
               echo "[Infer RoCE] UCX_NET_DEVICES=${UCX_NET_DEVICES}"
+
+              # RDMA buffers are pinned, which needs CAP_IPC_LOCK or a high enough memlock limit.
+              # A non-root process doesn't get an added IPC_LOCK, and Kubernetes has no per-pod
+              # ulimit, so the limit comes from the node's container runtime.
+              memlock_kib=$(ulimit -l)
+              cap_eff=$(awk '/^CapEff:/ {print $2}' /proc/self/status 2>/dev/null)
+              if [ "${memlock_kib}" != "unlimited" ] && (( (16#${cap_eff:-0} & 0x4000) == 0 )); then
+                  echo "[Infer RoCE] WARNING: max locked memory is ${memlock_kib} KiB and CAP_IPC_LOCK is not in effect, so RDMA memory registration can fail. Raise the memlock limit of the node's container runtime."
+              fi
           else
               echo "[Infer RoCE] WARNING: No active RoCE HCAs found. NCCL_IB_HCA will not be set."
           fi
@@ -3949,6 +3976,15 @@ spec:
               echo "[Infer RoCE] NCCL_IB_HCA=${NCCL_IB_HCA}"
               echo "[Infer RoCE] NVSHMEM_HCA_LIST=${NVSHMEM_HCA_LIST}"
               echo "[Infer RoCE] UCX_NET_DEVICES=${UCX_NET_DEVICES}"
+
+              # RDMA buffers are pinned, which needs CAP_IPC_LOCK or a high enough memlock limit.
+              # A non-root process doesn't get an added IPC_LOCK, and Kubernetes has no per-pod
+              # ulimit, so the limit comes from the node's container runtime.
+              memlock_kib=$(ulimit -l)
+              cap_eff=$(awk '/^CapEff:/ {print $2}' /proc/self/status 2>/dev/null)
+              if [ "${memlock_kib}" != "unlimited" ] && (( (16#${cap_eff:-0} & 0x4000) == 0 )); then
+                  echo "[Infer RoCE] WARNING: max locked memory is ${memlock_kib} KiB and CAP_IPC_LOCK is not in effect, so RDMA memory registration can fail. Raise the memlock limit of the node's container runtime."
+              fi
           else
               echo "[Infer RoCE] WARNING: No active RoCE HCAs found. NCCL_IB_HCA will not be set."
           fi
@@ -4437,6 +4473,15 @@ spec:
               echo "[Infer RoCE] NCCL_IB_HCA=${NCCL_IB_HCA}"
               echo "[Infer RoCE] NVSHMEM_HCA_LIST=${NVSHMEM_HCA_LIST}"
               echo "[Infer RoCE] UCX_NET_DEVICES=${UCX_NET_DEVICES}"
+
+              # RDMA buffers are pinned, which needs CAP_IPC_LOCK or a high enough memlock limit.
+              # A non-root process doesn't get an added IPC_LOCK, and Kubernetes has no per-pod
+              # ulimit, so the limit comes from the node's container runtime.
+              memlock_kib=$(ulimit -l)
+              cap_eff=$(awk '/^CapEff:/ {print $2}' /proc/self/status 2>/dev/null)
+              if [ "${memlock_kib}" != "unlimited" ] && (( (16#${cap_eff:-0} & 0x4000) == 0 )); then
+                  echo "[Infer RoCE] WARNING: max locked memory is ${memlock_kib} KiB and CAP_IPC_LOCK is not in effect, so RDMA memory registration can fail. Raise the memlock limit of the node's container runtime."
+              fi
           else
               echo "[Infer RoCE] WARNING: No active RoCE HCAs found. NCCL_IB_HCA will not be set."
           fi
@@ -4946,6 +4991,15 @@ spec:
                 echo "[Infer RoCE] NCCL_IB_HCA=${NCCL_IB_HCA}"
                 echo "[Infer RoCE] NVSHMEM_HCA_LIST=${NVSHMEM_HCA_LIST}"
                 echo "[Infer RoCE] UCX_NET_DEVICES=${UCX_NET_DEVICES}"
+
+                # RDMA buffers are pinned, which needs CAP_IPC_LOCK or a high enough memlock limit.
+                # A non-root process doesn't get an added IPC_LOCK, and Kubernetes has no per-pod
+                # ulimit, so the limit comes from the node's container runtime.
+                memlock_kib=$(ulimit -l)
+                cap_eff=$(awk '/^CapEff:/ {print $2}' /proc/self/status 2>/dev/null)
+                if [ "${memlock_kib}" != "unlimited" ] && (( (16#${cap_eff:-0} & 0x4000) == 0 )); then
+                    echo "[Infer RoCE] WARNING: max locked memory is ${memlock_kib} KiB and CAP_IPC_LOCK is not in effect, so RDMA memory registration can fail. Raise the memlock limit of the node's container runtime."
+                fi
             else
                 echo "[Infer RoCE] WARNING: No active RoCE HCAs found. NCCL_IB_HCA will not be set."
             fi
@@ -5306,6 +5360,15 @@ spec:
                 echo "[Infer RoCE] NCCL_IB_HCA=${NCCL_IB_HCA}"
                 echo "[Infer RoCE] NVSHMEM_HCA_LIST=${NVSHMEM_HCA_LIST}"
                 echo "[Infer RoCE] UCX_NET_DEVICES=${UCX_NET_DEVICES}"
+
+                # RDMA buffers are pinned, which needs CAP_IPC_LOCK or a high enough memlock limit.
+                # A non-root process doesn't get an added IPC_LOCK, and Kubernetes has no per-pod
+                # ulimit, so the limit comes from the node's container runtime.
+                memlock_kib=$(ulimit -l)
+                cap_eff=$(awk '/^CapEff:/ {print $2}' /proc/self/status 2>/dev/null)
+                if [ "${memlock_kib}" != "unlimited" ] && (( (16#${cap_eff:-0} & 0x4000) == 0 )); then
+                    echo "[Infer RoCE] WARNING: max locked memory is ${memlock_kib} KiB and CAP_IPC_LOCK is not in effect, so RDMA memory registration can fail. Raise the memlock limit of the node's container runtime."
+                fi
             else
                 echo "[Infer RoCE] WARNING: No active RoCE HCAs found. NCCL_IB_HCA will not be set."
             fi
@@ -5662,6 +5725,15 @@ spec:
                 echo "[Infer RoCE] NCCL_IB_HCA=${NCCL_IB_HCA}"
                 echo "[Infer RoCE] NVSHMEM_HCA_LIST=${NVSHMEM_HCA_LIST}"
                 echo "[Infer RoCE] UCX_NET_DEVICES=${UCX_NET_DEVICES}"
+
+                # RDMA buffers are pinned, which needs CAP_IPC_LOCK or a high enough memlock limit.
+                # A non-root process doesn't get an added IPC_LOCK, and Kubernetes has no per-pod
+                # ulimit, so the limit comes from the node's container runtime.
+                memlock_kib=$(ulimit -l)
+                cap_eff=$(awk '/^CapEff:/ {print $2}' /proc/self/status 2>/dev/null)
+                if [ "${memlock_kib}" != "unlimited" ] && (( (16#${cap_eff:-0} & 0x4000) == 0 )); then
+                    echo "[Infer RoCE] WARNING: max locked memory is ${memlock_kib} KiB and CAP_IPC_LOCK is not in effect, so RDMA memory registration can fail. Raise the memlock limit of the node's container runtime."
+                fi
             else
                 echo "[Infer RoCE] WARNING: No active RoCE HCAs found. NCCL_IB_HCA will not be set."
             fi
@@ -6013,6 +6085,15 @@ spec:
                 echo "[Infer RoCE] NCCL_IB_HCA=${NCCL_IB_HCA}"
                 echo "[Infer RoCE] NVSHMEM_HCA_LIST=${NVSHMEM_HCA_LIST}"
                 echo "[Infer RoCE] UCX_NET_DEVICES=${UCX_NET_DEVICES}"
+
+                # RDMA buffers are pinned, which needs CAP_IPC_LOCK or a high enough memlock limit.
+                # A non-root process doesn't get an added IPC_LOCK, and Kubernetes has no per-pod
+                # ulimit, so the limit comes from the node's container runtime.
+                memlock_kib=$(ulimit -l)
+                cap_eff=$(awk '/^CapEff:/ {print $2}' /proc/self/status 2>/dev/null)
+                if [ "${memlock_kib}" != "unlimited" ] && (( (16#${cap_eff:-0} & 0x4000) == 0 )); then
+                    echo "[Infer RoCE] WARNING: max locked memory is ${memlock_kib} KiB and CAP_IPC_LOCK is not in effect, so RDMA memory registration can fail. Raise the memlock limit of the node's container runtime."
+                fi
             else
                 echo "[Infer RoCE] WARNING: No active RoCE HCAs found. NCCL_IB_HCA will not be set."
             fi
@@ -6412,6 +6493,15 @@ spec:
                 echo "[Infer RoCE] NCCL_IB_HCA=${NCCL_IB_HCA}"
                 echo "[Infer RoCE] NVSHMEM_HCA_LIST=${NVSHMEM_HCA_LIST}"
                 echo "[Infer RoCE] UCX_NET_DEVICES=${UCX_NET_DEVICES}"
+
+                # RDMA buffers are pinned, which needs CAP_IPC_LOCK or a high enough memlock limit.
+                # A non-root process doesn't get an added IPC_LOCK, and Kubernetes has no per-pod
+                # ulimit, so the limit comes from the node's container runtime.
+                memlock_kib=$(ulimit -l)
+                cap_eff=$(awk '/^CapEff:/ {print $2}' /proc/self/status 2>/dev/null)
+                if [ "${memlock_kib}" != "unlimited" ] && (( (16#${cap_eff:-0} & 0x4000) == 0 )); then
+                    echo "[Infer RoCE] WARNING: max locked memory is ${memlock_kib} KiB and CAP_IPC_LOCK is not in effect, so RDMA memory registration can fail. Raise the memlock limit of the node's container runtime."
+                fi
             else
                 echo "[Infer RoCE] WARNING: No active RoCE HCAs found. NCCL_IB_HCA will not be set."
             fi
@@ -7471,6 +7561,15 @@ spec:
               echo "[Infer RoCE] NCCL_IB_HCA=${NCCL_IB_HCA}"
               echo "[Infer RoCE] NVSHMEM_HCA_LIST=${NVSHMEM_HCA_LIST}"
               echo "[Infer RoCE] UCX_NET_DEVICES=${UCX_NET_DEVICES}"
+
+              # RDMA buffers are pinned, which needs CAP_IPC_LOCK or a high enough memlock limit.
+              # A non-root process doesn't get an added IPC_LOCK, and Kubernetes has no per-pod
+              # ulimit, so the limit comes from the node's container runtime.
+              memlock_kib=$(ulimit -l)
+              cap_eff=$(awk '/^CapEff:/ {print $2}' /proc/self/status 2>/dev/null)
+              if [ "${memlock_kib}" != "unlimited" ] && (( (16#${cap_eff:-0} & 0x4000) == 0 )); then
+                  echo "[Infer RoCE] WARNING: max locked memory is ${memlock_kib} KiB and CAP_IPC_LOCK is not in effect, so RDMA memory registration can fail. Raise the memlock limit of the node's container runtime."
+              fi
           else
               echo "[Infer RoCE] WARNING: No active RoCE HCAs found. NCCL_IB_HCA will not be set."
           fi
@@ -7938,6 +8037,15 @@ spec:
               echo "[Infer RoCE] NCCL_IB_HCA=${NCCL_IB_HCA}"
               echo "[Infer RoCE] NVSHMEM_HCA_LIST=${NVSHMEM_HCA_LIST}"
               echo "[Infer RoCE] UCX_NET_DEVICES=${UCX_NET_DEVICES}"
+
+              # RDMA buffers are pinned, which needs CAP_IPC_LOCK or a high enough memlock limit.
+              # A non-root process doesn't get an added IPC_LOCK, and Kubernetes has no per-pod
+              # ulimit, so the limit comes from the node's container runtime.
+              memlock_kib=$(ulimit -l)
+              cap_eff=$(awk '/^CapEff:/ {print $2}' /proc/self/status 2>/dev/null)
+              if [ "${memlock_kib}" != "unlimited" ] && (( (16#${cap_eff:-0} & 0x4000) == 0 )); then
+                  echo "[Infer RoCE] WARNING: max locked memory is ${memlock_kib} KiB and CAP_IPC_LOCK is not in effect, so RDMA memory registration can fail. Raise the memlock limit of the node's container runtime."
+              fi
           else
               echo "[Infer RoCE] WARNING: No active RoCE HCAs found. NCCL_IB_HCA will not be set."
           fi
@@ -8291,6 +8399,15 @@ spec:
               echo "[Infer RoCE] NCCL_IB_HCA=${NCCL_IB_HCA}"
               echo "[Infer RoCE] NVSHMEM_HCA_LIST=${NVSHMEM_HCA_LIST}"
               echo "[Infer RoCE] UCX_NET_DEVICES=${UCX_NET_DEVICES}"
+
+              # RDMA buffers are pinned, which needs CAP_IPC_LOCK or a high enough memlock limit.
+              # A non-root process doesn't get an added IPC_LOCK, and Kubernetes has no per-pod
+              # ulimit, so the limit comes from the node's container runtime.
+              memlock_kib=$(ulimit -l)
+              cap_eff=$(awk '/^CapEff:/ {print $2}' /proc/self/status 2>/dev/null)
+              if [ "${memlock_kib}" != "unlimited" ] && (( (16#${cap_eff:-0} & 0x4000) == 0 )); then
+                  echo "[Infer RoCE] WARNING: max locked memory is ${memlock_kib} KiB and CAP_IPC_LOCK is not in effect, so RDMA memory registration can fail. Raise the memlock limit of the node's container runtime."
+              fi
           else
               echo "[Infer RoCE] WARNING: No active RoCE HCAs found. NCCL_IB_HCA will not be set."
           fi
