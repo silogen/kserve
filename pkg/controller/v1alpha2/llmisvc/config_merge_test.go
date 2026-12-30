@@ -18,6 +18,7 @@ package llmisvc_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -2810,7 +2811,7 @@ func TestReplaceVariables_NixlTransferConfigBashSafe(t *testing.T) {
 		`  fi`,
 		`  if [ -z "${KV_TRANSFER_ARGS}" ]; then`,
 		`    NIXL_PY=$(command -v python3 || command -v python || true)`,
-		`    if [ -n "${NIXL_PY}" ] && "${NIXL_PY}" -c "import nixl" >/dev/null 2>&1; then`,
+		`    if [ -n "${NIXL_PY}" ] && { "${NIXL_PY}" -c "import nixl" || "${NIXL_PY}" -c "import nixl_rocm"; } >/dev/null 2>&1; then`,
 		`      KV_TRANSFER_ARGS="KV_CONNECTOR_ARG"`,
 		`    fi`,
 		`  fi`,
@@ -2819,13 +2820,14 @@ func TestReplaceVariables_NixlTransferConfigBashSafe(t *testing.T) {
 		`printf '%s' "$2"`,
 	}, "\n")
 
-	// Shim python3 on PATH so the probe can be driven both ways without NIXL installed.
-	stubPython := func(t *testing.T, importSucceeds bool) string {
+	// Shim python3 on PATH so the probe can be driven without NIXL installed. The stub
+	// imports only the named module, and nothing when it is empty.
+	stubPython := func(t *testing.T, module string) string {
 		t.Helper()
 		dir := t.TempDir()
 		body := "#!/bin/sh\nexit 1\n"
-		if importSucceeds {
-			body = "#!/bin/sh\nexit 0\n"
+		if module != "" {
+			body = fmt.Sprintf("#!/bin/sh\n[ \"$2\" = \"import %s\" ]\n", module)
 		}
 		if err := os.WriteFile(filepath.Join(dir, "python3"), []byte(body), 0o755); err != nil { //nolint:gosec // G306: probe stub must be executable
 			t.Fatalf("writing python3 stub: %v", err)
@@ -2874,18 +2876,21 @@ func TestReplaceVariables_NixlTransferConfigBashSafe(t *testing.T) {
 			}
 
 			// NIXL present: the connector is injected and the JSON survives bash intact.
-			var parsed map[string]any
-			jsonArg := run(stubPython(t, true))
-			g.Expect(json.Unmarshal([]byte(jsonArg), &parsed)).To(Succeed(), "vllm would reject: %q", jsonArg)
-			g.Expect(parsed).To(HaveKeyWithValue("kv_connector", "NixlConnector"))
-			g.Expect(parsed).To(HaveKeyWithValue("kv_role", tc.role))
+			// ROCm builds of vLLM ship NIXL as the nixl_rocm module instead of nixl.
+			for _, module := range []string{"nixl", "nixl_rocm"} {
+				var parsed map[string]any
+				jsonArg := run(stubPython(t, module))
+				g.Expect(json.Unmarshal([]byte(jsonArg), &parsed)).To(Succeed(), "vllm would reject: %q (module %s)", jsonArg, module)
+				g.Expect(parsed).To(HaveKeyWithValue("kv_connector", "NixlConnector"), "module %s", module)
+				g.Expect(parsed).To(HaveKeyWithValue("kv_role", tc.role), "module %s", module)
+			}
 
 			// NIXL absent: inject nothing. Injecting here is what breaks CPU engines.
-			g.Expect(run(stubPython(t, false))).To(BeEmpty(),
+			g.Expect(run(stubPython(t, ""))).To(BeEmpty(),
 				"a connector was injected on an image without NIXL")
 
 			// A user-supplied connector must still win over the injected default.
-			g.Expect(run(stubPython(t, true), `VLLM_ADDITIONAL_ARGS=--kv-transfer-config '{"kv_connector":"MyConnector"}'`)).To(BeEmpty(),
+			g.Expect(run(stubPython(t, "nixl"), `VLLM_ADDITIONAL_ARGS=--kv-transfer-config '{"kv_connector":"MyConnector"}'`)).To(BeEmpty(),
 				"KServe overrode a user-supplied --kv-transfer-config")
 		})
 	}
@@ -2952,6 +2957,39 @@ func TestPresetsInlineNixlConnector(t *testing.T) {
 
 			g.Expect(strings.Join(findMainContainerForConfigMergeTest(t, containers).Command, " ")).To(ContainSubstring(tt.wantArg))
 		})
+	}
+}
+
+// TestPresetsNixlProbeAcceptsROCmModule checks every preset's NIXL probe against the module
+// names vLLM imports NIXL under: nixl, and nixl_rocm on ROCm builds. A probe that only tries
+// nixl leaves P/D on ROCm images running without KV transfer.
+func TestPresetsNixlProbeAcceptsROCmModule(t *testing.T) {
+	presets, err := filepath.Glob(filepath.Join(ktesting.ProjectRoot(), "config", "llmisvcconfig", "config-llm-*.yaml"))
+	if err != nil {
+		t.Fatalf("listing presets: %v", err)
+	}
+
+	const wantProbe = `{ "${NIXL_PY}" -c "import nixl" || "${NIXL_PY}" -c "import nixl_rocm"; } >/dev/null 2>&1`
+	probes := 0
+	for _, preset := range presets {
+		t.Run(filepath.Base(preset), func(t *testing.T) {
+			g := NewWithT(t)
+
+			data, err := os.ReadFile(filepath.Clean(preset))
+			g.Expect(err).ToNot(HaveOccurred())
+
+			for i, line := range strings.Split(string(data), "\n") {
+				if !strings.Contains(line, `"${NIXL_PY}" -c`) {
+					continue
+				}
+				probes++
+				g.Expect(line).To(ContainSubstring(wantProbe), "line %d", i+1)
+			}
+		})
+	}
+
+	if probes == 0 {
+		t.Fatal("no NIXL probe found in the presets")
 	}
 }
 

@@ -2443,8 +2443,9 @@ spec:
           if [ -z "${KV_TRANSFER_ARGS}" ]; then
             # Only inject when NIXL is importable. CPU and other non-NIXL engine images
             # raise RuntimeError("NIXL is not available") and never finish starting.
+            # ROCm builds of vLLM ship NIXL as the nixl_rocm module.
             NIXL_PY=$(command -v python3 || command -v python || true)
-            if [ -n "${NIXL_PY}" ] && "${NIXL_PY}" -c "import nixl" >/dev/null 2>&1; then
+            if [ -n "${NIXL_PY}" ] && { "${NIXL_PY}" -c "import nixl" || "${NIXL_PY}" -c "import nixl_rocm"; } >/dev/null 2>&1; then
               KV_TRANSFER_ARGS="--kv-transfer-config '{\"kv_connector\":\"NixlConnector\",\"kv_role\":\"kv_consumer\"}'"
               echo "[kv-transfer] NIXL available, enabling NixlConnector (kv_consumer)"
             else
@@ -2873,8 +2874,9 @@ spec:
           if [ -z "${KV_TRANSFER_ARGS}" ]; then
             # Only inject when NIXL is importable. CPU and other non-NIXL engine images
             # raise RuntimeError("NIXL is not available") and never finish starting.
+            # ROCm builds of vLLM ship NIXL as the nixl_rocm module.
             NIXL_PY=$(command -v python3 || command -v python || true)
-            if [ -n "${NIXL_PY}" ] && "${NIXL_PY}" -c "import nixl" >/dev/null 2>&1; then
+            if [ -n "${NIXL_PY}" ] && { "${NIXL_PY}" -c "import nixl" || "${NIXL_PY}" -c "import nixl_rocm"; } >/dev/null 2>&1; then
               KV_TRANSFER_ARGS="--kv-transfer-config '{\"kv_connector\":\"NixlConnector\",\"kv_role\":\"kv_consumer\"}'"
               echo "[kv-transfer] NIXL available, enabling NixlConnector (kv_consumer)"
             else
@@ -3296,8 +3298,9 @@ spec:
           if [ -z "${KV_TRANSFER_ARGS}" ]; then
             # Only inject when NIXL is importable. CPU and other non-NIXL engine images
             # raise RuntimeError("NIXL is not available") and never finish starting.
+            # ROCm builds of vLLM ship NIXL as the nixl_rocm module.
             NIXL_PY=$(command -v python3 || command -v python || true)
-            if [ -n "${NIXL_PY}" ] && "${NIXL_PY}" -c "import nixl" >/dev/null 2>&1; then
+            if [ -n "${NIXL_PY}" ] && { "${NIXL_PY}" -c "import nixl" || "${NIXL_PY}" -c "import nixl_rocm"; } >/dev/null 2>&1; then
               KV_TRANSFER_ARGS="--kv-transfer-config '{\"kv_connector\":\"NixlConnector\",\"kv_role\":\"kv_consumer\"}'"
               echo "[kv-transfer] NIXL available, enabling NixlConnector (kv_consumer)"
             else
@@ -3664,8 +3667,9 @@ spec:
           if [ -z "${KV_TRANSFER_ARGS}" ]; then
             # Only inject when NIXL is importable. CPU and other non-NIXL engine images
             # raise RuntimeError("NIXL is not available") and never finish starting.
+            # ROCm builds of vLLM ship NIXL as the nixl_rocm module.
             NIXL_PY=$(command -v python3 || command -v python || true)
-            if [ -n "${NIXL_PY}" ] && "${NIXL_PY}" -c "import nixl" >/dev/null 2>&1; then
+            if [ -n "${NIXL_PY}" ] && { "${NIXL_PY}" -c "import nixl" || "${NIXL_PY}" -c "import nixl_rocm"; } >/dev/null 2>&1; then
               KV_TRANSFER_ARGS="--kv-transfer-config '{\"kv_connector\":\"NixlConnector\",\"kv_role\":\"kv_consumer\"}'"
               echo "[kv-transfer] NIXL available, enabling NixlConnector (kv_consumer)"
             else
@@ -4152,8 +4156,9 @@ spec:
           if [ -z "${KV_TRANSFER_ARGS}" ]; then
             # Only inject when NIXL is importable. CPU and other non-NIXL engine images
             # raise RuntimeError("NIXL is not available") and never finish starting.
+            # ROCm builds of vLLM ship NIXL as the nixl_rocm module.
             NIXL_PY=$(command -v python3 || command -v python || true)
-            if [ -n "${NIXL_PY}" ] && "${NIXL_PY}" -c "import nixl" >/dev/null 2>&1; then
+            if [ -n "${NIXL_PY}" ] && { "${NIXL_PY}" -c "import nixl" || "${NIXL_PY}" -c "import nixl_rocm"; } >/dev/null 2>&1; then
               KV_TRANSFER_ARGS="--kv-transfer-config '{\"kv_connector\":\"NixlConnector\",\"kv_role\":\"kv_consumer\"}'"
               echo "[kv-transfer] NIXL available, enabling NixlConnector (kv_consumer)"
             else
@@ -4673,8 +4678,9 @@ spec:
             if [ -z "${KV_TRANSFER_ARGS}" ]; then
               # Only inject when NIXL is importable. CPU and other non-NIXL engine images
               # raise RuntimeError("NIXL is not available") and never finish starting.
+              # ROCm builds of vLLM ship NIXL as the nixl_rocm module.
               NIXL_PY=$(command -v python3 || command -v python || true)
-              if [ -n "${NIXL_PY}" ] && "${NIXL_PY}" -c "import nixl" >/dev/null 2>&1; then
+              if [ -n "${NIXL_PY}" ] && { "${NIXL_PY}" -c "import nixl" || "${NIXL_PY}" -c "import nixl_rocm"; } >/dev/null 2>&1; then
                 KV_TRANSFER_ARGS="--kv-transfer-config '{\"kv_connector\":\"NixlConnector\",\"kv_role\":\"kv_producer\"}'"
                 echo "[kv-transfer] NIXL available, enabling NixlConnector (kv_producer)"
               else
@@ -5021,8 +5027,9 @@ spec:
             if [ -z "${KV_TRANSFER_ARGS}" ]; then
               # Only inject when NIXL is importable. CPU and other non-NIXL engine images
               # raise RuntimeError("NIXL is not available") and never finish starting.
+              # ROCm builds of vLLM ship NIXL as the nixl_rocm module.
               NIXL_PY=$(command -v python3 || command -v python || true)
-              if [ -n "${NIXL_PY}" ] && "${NIXL_PY}" -c "import nixl" >/dev/null 2>&1; then
+              if [ -n "${NIXL_PY}" ] && { "${NIXL_PY}" -c "import nixl" || "${NIXL_PY}" -c "import nixl_rocm"; } >/dev/null 2>&1; then
                 KV_TRANSFER_ARGS="--kv-transfer-config '{\"kv_connector\":\"NixlConnector\",\"kv_role\":\"kv_producer\"}'"
                 echo "[kv-transfer] NIXL available, enabling NixlConnector (kv_producer)"
               else
@@ -5377,8 +5384,9 @@ spec:
             if [ -z "${KV_TRANSFER_ARGS}" ]; then
               # Only inject when NIXL is importable. CPU and other non-NIXL engine images
               # raise RuntimeError("NIXL is not available") and never finish starting.
+              # ROCm builds of vLLM ship NIXL as the nixl_rocm module.
               NIXL_PY=$(command -v python3 || command -v python || true)
-              if [ -n "${NIXL_PY}" ] && "${NIXL_PY}" -c "import nixl" >/dev/null 2>&1; then
+              if [ -n "${NIXL_PY}" ] && { "${NIXL_PY}" -c "import nixl" || "${NIXL_PY}" -c "import nixl_rocm"; } >/dev/null 2>&1; then
                 KV_TRANSFER_ARGS="--kv-transfer-config '{\"kv_connector\":\"NixlConnector\",\"kv_role\":\"kv_producer\"}'"
                 echo "[kv-transfer] NIXL available, enabling NixlConnector (kv_producer)"
               else
@@ -5728,8 +5736,9 @@ spec:
             if [ -z "${KV_TRANSFER_ARGS}" ]; then
               # Only inject when NIXL is importable. CPU and other non-NIXL engine images
               # raise RuntimeError("NIXL is not available") and never finish starting.
+              # ROCm builds of vLLM ship NIXL as the nixl_rocm module.
               NIXL_PY=$(command -v python3 || command -v python || true)
-              if [ -n "${NIXL_PY}" ] && "${NIXL_PY}" -c "import nixl" >/dev/null 2>&1; then
+              if [ -n "${NIXL_PY}" ] && { "${NIXL_PY}" -c "import nixl" || "${NIXL_PY}" -c "import nixl_rocm"; } >/dev/null 2>&1; then
                 KV_TRANSFER_ARGS="--kv-transfer-config '{\"kv_connector\":\"NixlConnector\",\"kv_role\":\"kv_producer\"}'"
                 echo "[kv-transfer] NIXL available, enabling NixlConnector (kv_producer)"
               else
@@ -6127,8 +6136,9 @@ spec:
             if [ -z "${KV_TRANSFER_ARGS}" ]; then
               # Only inject when NIXL is importable. CPU and other non-NIXL engine images
               # raise RuntimeError("NIXL is not available") and never finish starting.
+              # ROCm builds of vLLM ship NIXL as the nixl_rocm module.
               NIXL_PY=$(command -v python3 || command -v python || true)
-              if [ -n "${NIXL_PY}" ] && "${NIXL_PY}" -c "import nixl" >/dev/null 2>&1; then
+              if [ -n "${NIXL_PY}" ] && { "${NIXL_PY}" -c "import nixl" || "${NIXL_PY}" -c "import nixl_rocm"; } >/dev/null 2>&1; then
                 KV_TRANSFER_ARGS="--kv-transfer-config '{\"kv_connector\":\"NixlConnector\",\"kv_role\":\"kv_producer\"}'"
                 echo "[kv-transfer] NIXL available, enabling NixlConnector (kv_producer)"
               else
